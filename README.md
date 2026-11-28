@@ -146,7 +146,12 @@ python3 p1_logger.py token <its IP> --meter bnb          # press that meter's bu
 python3 p1_logger.py log <its IP> --meter bnb --every 10  # quick test: Ctrl-C after ~70 s
 ```
 
-Then it runs as the service `p1-logger-bnb` (its unit file follows once the IP is fixed).
+Its address is 192.168.86.44 (`p1meter-09A600`, reserved in the router). Then run it permanently:
+
+```bash
+sudo cp p1-logger-bnb.service /etc/systemd/system/
+sudo systemctl enable --now p1-logger-bnb
+```
 
 ### The home above: its tado X thermostat
 
