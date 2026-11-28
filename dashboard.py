@@ -80,6 +80,27 @@ def energy(hours):
     return out
 
 
+GAS_KWH_PER_M3 = 8.79      # Dutch natural gas, lower heating value (31.65 MJ/m3)
+
+
+def bnb_gas(hours):
+    """The home above's gas per hour, from its own P1 meter (table p1_bnb), as kW of fuel: the hour's
+    last meter reading minus the hour before's, x 8.79 kWh/m3. Hourly, because a meter reports its gas
+    only every 5 minutes or once an hour. It covers the boiler's heating and hot water (and any gas
+    cooking). Columns: time (local, the hour's start) and kw."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours + 1)).isoformat()
+    with closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT substr(ts_utc, 1, 13), max(gas_m3) FROM p1_bnb WHERE ts_utc >= ? "
+                          "AND gas_m3 IS NOT NULL GROUP BY 1 ORDER BY 1", (since,)).fetchall()
+    out = {"time": [], "kw": []}
+    for (before, m3_before), (hour, m3) in zip(rows, rows[1:]):
+        start = datetime.fromisoformat(hour + ":00+00:00")
+        if start - datetime.fromisoformat(before + ":00+00:00") == timedelta(hours=1):   # a gap: no rate
+            out["time"].append(start.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M:%S"))
+            out["kw"].append(round((m3 - m3_before) * GAS_KWH_PER_M3, 3))
+    return out
+
+
 DAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
 TADO_DAYS = {**{day: [i] for i, day in enumerate(DAYS)}, "MONDAY_TO_FRIDAY": [0, 1, 2, 3, 4],
              "MONDAY_TO_SUNDAY": list(range(7))}     # tado's day types: one day, weekdays, or every day
@@ -116,6 +137,7 @@ def schedule(hours):
 
 # Series built in Python rather than in one query.
 COMPUTED = {"energy": energy, "balance": lambda hours: balance.daily(DB, hours), "schedule": schedule,
+            "bnb_gas": bnb_gas,
             "forecast": lambda hours: {**balance.forecast(DB), "rooms": rooms.forecast(DB)}}  # the coming 48 h
 
 
