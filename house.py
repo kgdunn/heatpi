@@ -65,7 +65,8 @@ PARTS = [
     # The technical room: the street-side corner of the SE side, 2.10 m (hatch to party wall) x 1.80 m
     # (front to Badkamer), 2.1 m high. Bare or partly insulated: Us guessed until an infrared reading.
     part("Front wall, technical room", "walls", "basement", "outdoors", "est",
-         "2.10 x 2.1 m of the front: plywood over masonry, partly insulated", area=4.4, u=1.2),
+         "2.10 x 2.1 m of the front; infrared 28 Nov: plywood 18 °C (U ~0.45), bare masonry 13 °C (U ~2.7), "
+         "half each assumed", area=4.4, u=1.6),
     part("Ventilation unit", "ventilation", "house", "outdoors", "est",
          "Itho Daalderop HRU ECO 350; 150 m3/h assumed, 75 % heat recovery (infrared 28 Nov)", wk=12.5),
     part("Ventilation ducts, cold cupboard", "ventilation", "house", "outdoors", "est",
@@ -73,7 +74,9 @@ PARTS = [
     part("Draughts", "draughts", "house", "outdoors", "est",
          "0.15 air changes per hour of 306 m3", wk=15.0),
     part("Basement floor", "ground", "basement", "ground", "doc",
-         "80 mm PIR under the slab; the ground itself insulates too", area=60.0, u=0.20),
+         "80 mm PIR under the slab; the ground itself insulates too; without the technical room", area=56.2, u=0.20),
+    part("Floor, technical room", "ground", "basement", "ground", "est",
+         "infrared 28 Nov: 13-18 °C in a 19 °C room, so partly uninsulated", area=3.8, u=1.5),
     part("NW side wall, living level", "neighbour_nw", "living", "neighbour NW", "est",
          "plaster on 10 cm brick, bare", area=30.0, u=2.4),
     # The NW house starts higher: the lowest 40 % of this wall has soil behind it. Infrared on 28 Nov:
