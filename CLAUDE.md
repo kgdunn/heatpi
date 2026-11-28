@@ -30,7 +30,8 @@ it got here, the heating system, findings and open items are in @NOTES.md. Read 
   It pulls, lists the new commits, and restarts only the services whose code changed (`web/`
   needs no restart). `sudo` asks for his password.
 - The dashboard shows the running commit's time top right ("Code update / 21 Nov 12:48 UTC"). Tell
-  him which stamp to expect, so he can see the update arrived.
+  him which stamp to expect, so he can see the update arrived. Beside it, "Latest data" (local
+  time) and, in red, any logger that has fallen behind.
 - Style: short, clear replies. Python first (also JavaScript; Neo4j where it fits). Explain how you
   got to an answer, not just the answer. He is a data scientist: units, assumptions and
   uncertainty matter.
