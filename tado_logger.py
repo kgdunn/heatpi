@@ -2,7 +2,7 @@
 """Log the home above's tado X rooms to SQLite: temperature, humidity, setpoint and heating demand.
 
 Reads tado's cloud (hops.tado.com, the tado X API), one call per run: without Auto-Assist tado
-allows 100 calls a day, so cron runs it every 20 minutes (72 a day), plus one call per room a day
+allows 100 calls a day, so cron runs it every 30 minutes (48 a day), plus one call per room a day
 for the weekly schedule (`tado_schedule`). Read only. Besides the columns, each row keeps tado's
 whole answer for its room (`raw`, JSON), so a field nobody uses yet can still be read later.
 
@@ -13,7 +13,7 @@ lies unused for 30 days expires, and then `--login` is needed again.
 
 Usage:  python3 tado_logger.py --login             # once
         python3 tado_logger.py --once              # print what tado returns, write nothing
-        python3 tado_logger.py [--db p1.sqlite]    # cron: */20 * * * *
+        python3 tado_logger.py [--db p1.sqlite]    # cron: */30 * * * *
 """
 import argparse
 import json
@@ -132,7 +132,7 @@ def room_rows(rooms, ts):
 
 def read_schedules(db, rooms, token, home, ts):
     """Each room's weekly schedule, as tado sends it, once a day. A failed read is stored too (as its
-    error), so it is not retried every 20 minutes against the 100 calls a day."""
+    error), so it is not retried every run against the 100 calls a day."""
     last = db.execute("SELECT max(fetched_utc) FROM tado_schedule").fetchone()[0]
     if last and (datetime.fromisoformat(ts) - datetime.fromisoformat(last)).total_seconds() < SCHEDULE_EVERY:
         return

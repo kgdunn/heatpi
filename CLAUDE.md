@@ -61,7 +61,7 @@ On the Pi itself, read only, so the loggers are never blocked:
 | `knmi_hourly.py` | cron `25 */6 * * *`, no key | `knmi_hourly` |
 | `forecast_logger.py` | cron `5 * * * *`, no key | `forecast` |
 | `frost_rule.py` | cron `*/15 * * * *` in `.venv`, once Kevin adds it | evohome overrides; `events` |
-| `tado_logger.py` | cron `*/20 * * * *` (tado allows 100 calls a day without Auto-Assist: one per run, plus one per room a day for the schedule), token in `~/.tado` | `tado`, `tado_schedule` |
+| `tado_logger.py` | cron `*/30 * * * *` (tado allows 100 calls a day without Auto-Assist: one per run, 48, plus one per room a day for the schedule; the rest is headroom for runs by hand and the tado app), token in `~/.tado` | `tado`, `tado_schedule` |
 | `bnb_calendar.py` | cron `40 */6 * * *`, link in `~/.airbnb_ical` | `bookings` |
 | `note.py "text"` | by hand; `python3 note.py` lists | `events` |
 
@@ -83,7 +83,7 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
 | `knmi_live` | 10 min, since 22 Nov 2026 | Same station, for the balance: `rad_wm2` (sunshine on a flat surface), `wind_ms`, `wind_dir`, `rain_mmh`, `soil_c` (soil at 1 m). `ts_utc` is the end of the 10 minutes. The balance uses `rad_wm2` until `knmi_hourly` has the hour. |
 | `knmi_hourly` | hourly, about 2 days late | KNMI Rotterdam (station 344), validated: `temp_c`, `wind_ms`, `wind_dir`, `rad_wm2` (sunshine on a flat surface), `rain_mm`, `rain_h`. `ts_utc` is the start of the hour. |
 | `forecast` | hourly | Open-Meteo, model `knmi_seamless`, for `house.LAT/LON`: `issued_utc` (the run's hour), `ts_utc` (the hour forecast, up to 48 h ahead), `temp_c`, `rad_wm2` (mean of the hour ending at `ts_utc`). Every run is kept: the record of how good the forecast was. |
-| `tado` | every 20 min, from 28 Nov 2026 | The home above's tado X (wired Smart Thermostat X, Bridge X): `room`, `temp_c`, `rh`, `setpoint_c` (NULL when off), `heating_pct` (heating demand; with the on/off boiler, the share of time it asks for heat), `mode` (`schedule`, `holiday`, `away`, `boost`, `manual`, `off`), `window_open` (tado saw a sudden drop and paused heating), `next_change_utc` and `next_setpoint_c` (the next scheduled change), `raw` (tado's whole answer for the room, JSON: read new fields from it with `json_extract`). The other side of the living-room ceiling. |
+| `tado` | every 30 min (20 min on 28 Nov 2026), from 28 Nov 2026 | The home above's tado X (wired Smart Thermostat X, Bridge X): `room`, `temp_c`, `rh`, `setpoint_c` (NULL when off), `heating_pct` (heating demand; with the on/off boiler, the share of time it asks for heat), `mode` (`schedule`, `holiday`, `away`, `boost`, `manual`, `off`), `window_open` (tado saw a sudden drop and paused heating), `next_change_utc` and `next_setpoint_c` (the next scheduled change), `raw` (tado's whole answer for the room, JSON: read new fields from it with `json_extract`). The other side of the living-room ceiling. |
 | `tado_schedule` | once a day | `fetched_utc`, `room`, `raw`: the room's weekly schedule as tado sends it (JSON), or `{"error": ...}` when the read failed. |
 | `bookings` | every 6 h | The home above's calendar: `first_night`, `leave_day` (local dates), `kind` (`reserved`: guests; `blocked`: closed). Entries from today on follow the feed; past ones stay. Guest details are never stored. Dates stay on the Pi: the repo is public. |
 | `events` | by hand | `ts_utc`, `note`: settings changes and happenings. The source of truth for "when did X change". |

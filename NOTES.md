@@ -455,7 +455,7 @@ outdoors. Use this decay for the building's thermal mass in the hourly model.
 **Open questions for Kevin, most useful first** (remove one when it is answered):
 
 1. The home above has a wired tado Smart Thermostat X with a Bridge X from 28 Nov, no Auto-Assist,
-   logged by `tado_logger.py` every 20 minutes. It measures the other side of the ceiling (37 W/K),
+   logged by `tado_logger.py` every 30 minutes. It measures the other side of the ceiling (37 W/K),
    one of the three unknown temperatures in the balance: use it in the balance once a few days
    are logged. Guest stays come from the booking calendar (`bnb_calendar.py`, `bookings`); the
    dates stay on the Pi, not in this repo. Its boiler (photo 28 Nov): a Remeha Tzerra gas combi,
@@ -510,7 +510,7 @@ a moment. Always ask for hours 01 to 24.
 
 - Later, not yet (Kevin, 28 Nov): heat the home above from its booking calendar: a low setpoint
   (13-15 °C) after check-out, and a warm-up timed from its measured rate to reach 20 °C at check-in,
-  with the frost rule's rules for writers. The data for it is being collected: `tado` (every 20
+  with the frost rule's rules for writers. The data for it is being collected: `tado` (every 30
   minutes, with tado's whole answer), `tado_schedule` (daily) and `bookings` (every 6 hours).
 - Heat balance: add the `knmi_hourly.py` cron line (README), and log the Vaillant "this month"
   counters about once a week.
