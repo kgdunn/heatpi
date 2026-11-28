@@ -453,6 +453,12 @@ read within about 0.3 K of the room.
   in all (±50 %), the heat that keeps the technical room warm. The vat's loss is electricity on L1:
   about 1.5 kWh a day, 550 kWh a year (about €165 at €0.30). A lower vat temperature or an
   insulating jacket cuts it. The buffer's loss mostly stays in the house (technical room, bedroom).
+- **Bedroom floor, infrared 28 Nov about 15:30:** 23 °C, the room's air 18 °C, its setpoint 19 °C
+  (calling for heat). A floor 5 K above the air gives about 11 W/m²K x 5 K = 55 W/m². Over all 33 m²
+  that would be about 1.8 kW, far more than the room's estimated 0.4-0.6 kW loss, yet the room hardly
+  warms. So either the spot was above a pipe and the floor's mean is lower, or much of the loop's
+  heat goes down and sideways (the slab, the soil, the foot of the walls: the front wall's foot read
+  19 °C). Next: several spots across the floor, between pipe runs too, for its mean.
 - To tell missing insulation from bridging: a line of readings every 15 cm across 1.2 m at
   shoulder height. Cold stripes about 60 cm apart are studs (insulation there, but bridged); an
   even 2 K under the room is no insulation.
