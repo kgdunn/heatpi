@@ -28,7 +28,7 @@ Background, findings and open items: [NOTES.md](NOTES.md). Working notes for Cla
 | `insights.py` | Loudness vs heat pump, and energy before/after each logged change | by hand | – |
 | `balance.py` | Heat balance per day: heat in, the losses we can compute, and what is left over | by hand, and in the dashboard | – |
 | `signature.py` | The house's W/K and the sun's weight from every whole day on the Pi: a robust fit with process-improve | by hand (`~/analysis-venv`) | – |
-| `rooms.py` | Living room and bedroom, next 48 h: the setpoints evohome will ask (frost rule included) and a rough temperature forecast | by hand, and in the dashboard | – |
+| `rooms.py` | Living room and bedroom, next 48 h: the setpoints evohome will ask (frost rule included) and a forecast of each room and its floor (two-state model) | by hand, and in the dashboard | – |
 | `house.py` | The house for the balance: every part that loses heat, its area, U-value and where the heat goes | by hand (prints the table) | – |
 | `dashboard.py` + `web/` | Web pages for the iPad: http://heatpi.lan:8080 (live view), `/balance.html` (heat balance) and `/schedule.html` (every room's schedule: evohome and the BnB's tado). Plotly from a CDN, data as JSON | service `dashboard` | – |
 | `status.sh` | All-in-one check: loggers, data freshness, notes, heat pump, last 6 h | by hand | – |

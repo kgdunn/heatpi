@@ -197,7 +197,7 @@ function roomForecastTraces(name, f, panel) {
           { ...ax, x: f.temp.time, y: f.temp.value, name: `${name}, forecast`, mode: "lines", visible: on,
             line: { color, width: 2, dash: "dash" },
             hovertemplate: held ? `${name}: held at the last reading, %{y:.1f} °C (no room model yet)<extra></extra>`
-                                : `${name}, forecast: %{y:.1f} °C` + (rms != null ? ` (±${rms.toFixed(1)} K over the last day)` : "") +
+                                : `${name}, forecast: %{y:.1f} °C` + (rms != null ? ` (model ±${rms.toFixed(1)} K over the week)` : "") +
                                   "<extra></extra>" }];
 }
 

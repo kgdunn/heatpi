@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
-"""Living room and bedroom for the coming 48 hours: the setpoint evohome will ask, and a rough forecast
-of the temperature. Standard library only: the dashboard imports it.
+"""Living room and bedroom for the coming 48 hours: the setpoint evohome will ask, and a forecast of
+the room from a two-part model, its heated floor and its air. Standard library only: the dashboard
+imports it.
 
 Setpoint: the stored weekly schedule (evohome_logger.py). An override in force now holds until the
 schedule's next switch. On the frost rule's zone, a slot below its floor is lifted to the floor when
 the forecast falls below its frost limit during the slot, as frost_rule.py will do.
 
-Temperature: one room, one state, fitted on the logged hours (`zones`, `street_consensus`):
-    valve shut  (setpoint below the room):  dT/dt = -(T - T_out) / tau,          not below the setpoint
-    heating     (setpoint above the room):  dT/dt = rate - (T - T_out) / tau,   not past the setpoint
-    holding     (at the setpoint):          T stays, unless holding needs more than `rate`
-tau (hours) from the cooling hours, rate (K/h) from the warming hours. No sun, no neighbours, no
-separate floor mass: a first, rough model, and its error over the last day comes with it.
+Temperature: per room, a floor (a store of heat: screed over the floor-heating pipes) and the air:
+    floor:  C_f dT_f/dt = P u - A h (T_f - T_a) - A U_down (T_f - T_below)
+    air:    C_a dT_a/dt = A h (T_f - T_a) - H (T_a - T_out) + G
+u (0-1) is how open the floor loop is: the model plays evohome too, fully open BAND (0.25 K) under the
+setpoint, shut BAND over it, in between in proportion, every 15 minutes. (Not the logged readings
+under the setpoint: at 0.1 °C they miss the small calls that hold a room at its setpoint.)
+Fixed from the house (house.FLOORS): the floor's area A and heat capacity C_f, its U_down to what lies
+beneath, and h = 10.8 W/m2K from floor to room (EN 1264). Fitted on the last week: P, the loop's
+power while calling (W); H, the room's loss (W/K); C_a, the room's own heat capacity (walls,
+furniture; kWh/K); G, steady gains (neighbours, people, sun; W). The fit is least squares on the
+room's temperature with the model running freely after a day of warm-up (Nelder-Mead); its rms
+error comes with it. The four trade off (a larger loss with larger gains fits about as well), so
+read the forecast, not the single numbers. The floor's temperature is never
+measured: the model carries it, and for the forecast it is first run with the air held to its
+readings, so the floor starts where the past put it.
 Readings to 0.1 °C (`temp_fine_c`, the v1 API) are used where they exist, else the 0.5 °C ones.
-A fit outside 5-500 h or 0.05-3 K/h means the readings could not tell (the room hardly moved): then
-the room is held at its last reading, and `why` says so.
+With under 2 days of data the room is held at its last reading, and `why` says so.
 
 Usage:  python3 rooms.py [--db p1.sqlite]      (prints the fitted models)
 """
@@ -22,14 +31,20 @@ import argparse
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
-from math import sqrt
+from math import exp, log, sqrt
+from time import time
 
 import house
 from balance import HOURLY, LOCAL, rows
 
 ZONES = ("Living Room", "Bedroom")
-BAND = 0.25                             # K: closer to the setpoint than this counts as at the setpoint
+BAND = 0.25                             # K: the forecast calls for heat fully this far under the setpoint
 WEEK = 7 * 24 * 60
+H_FLOOR = 10.8                          # W/m2K from a heated floor's surface to the room (EN 1264, at ~4 K)
+SUBSTEPS = 4                            # per hour: 15-minute steps keep the explicit sum stable
+START = {"power_w": 1000.0, "loss_w_per_k": 60.0, "room_kwh_per_k": 2.0, "gain_w": 200.0}
+BOUNDS = {"power_w": (50, 6000), "loss_w_per_k": (2, 400), "room_kwh_per_k": (0.2, 20), "gain_w": (-1500, 3000)}
+_cache = {}                             # (db, zone, hour, hours) -> fit: each room is fitted once an hour
 
 
 def stored_schedule(db, zone):
@@ -53,42 +68,118 @@ def segments(points, start, hours):
     return out
 
 
-def fit(history):
-    """tau (h) and rate (K/h) from [(T, setpoint lowest, setpoint highest, T_out, T an hour later)]."""
-    cool = [(t - out, later - t) for t, lo, hi, out, later in history if lo == hi and hi < t - BAND]
-    warm = [(t, out, later) for t, lo, hi, out, later in history if lo == hi and lo > t + BAND]
-    if len(cool) < 6 or len(warm) < 3:
-        return None, f"too few hours to fit: {len(cool)} cooling (need 6), {len(warm)} warming (need 3)"
-    per_hour = -sum(loss * drop for loss, drop in cool) / sum(loss * loss for loss, _ in cool)
-    tau = 1 / per_hour if per_hour > 0 else float("inf")
-    rate = sum(later - t + (t - out) / tau for t, out, later in warm) / len(warm)
-    if not (5 <= tau <= 500 and 0.05 <= rate <= 3):
-        return None, (f"not fitted: the room hardly moved (tau {tau:.0f} h, rate {rate:.2f} K/h from "
-                      f"{len(cool)} cooling and {len(warm)} warming hours)")
-    return {"tau_h": round(tau, 1), "rate_k_per_h": round(rate, 2), "hours": [len(cool), len(warm)]}, None
+def valve(setpoint, air):
+    """How open the floor loop is (0-1): evohome's call for heat, in proportion near the setpoint."""
+    return min(1.0, max(0.0, (setpoint - air) / (2 * BAND) + 0.5))
 
 
-def step(temp, setpoint, t_out, model):
-    """The room an hour later."""
-    loss = (temp - t_out) / model["tau_h"]
-    if temp > setpoint + BAND:
-        return max(setpoint, temp - loss)
-    if temp < setpoint - BAND or model["rate_k_per_h"] < loss:
-        return min(setpoint, temp + model["rate_k_per_h"] - loss)
-    return setpoint
+def simulate(model, floor_spec, air, floor, inputs, hold=None):
+    """Run the two parts hour by hour from (air, floor) over inputs [(T_out, T_below, setpoint)];
+    returns [(the air's mean over the hour, floor at its end)]. With `hold` (the air's readings, None
+    where missing) the air is put back to its reading at each hour's end, so only the floor is carried."""
+    area = floor_spec["area"]
+    c_floor, to_room, down = area * floor_spec["kj_per_m2k"] * 1e3, area * H_FLOOR, area * floor_spec["u_down"]
+    c_air, dt = model["room_kwh_per_k"] * 3.6e6, 3600 / SUBSTEPS
+    out = []
+    for k, (t_out, t_below, setpoint) in enumerate(inputs):
+        mean = 0.0
+        for _ in range(SUBSTEPS):
+            into_air = to_room * (floor - air)
+            floor += dt / c_floor * (model["power_w"] * valve(setpoint, air) - into_air - down * (floor - t_below))
+            air += dt / c_air * (into_air - model["loss_w_per_k"] * (air - t_out) + model["gain_w"])
+            mean += air / SUBSTEPS
+        if hold is not None and hold[k] is not None:
+            air = hold[k]
+        out.append((mean, floor))
+    return out
+
+
+def fit(floor_spec, start_air, inputs, measured, warmup=24, rounds=300):
+    """The four parameters that make the freely running model follow `measured` (the air's hourly
+    readings, None where missing) best after `warmup` hours, by Nelder-Mead: a simplex of five trial
+    points that reflects, stretches and shrinks towards lower error, moving all four parameters at
+    once, so it follows the valleys where two trade off (a larger loss with larger gains). It works on
+    log(power, loss, room heat capacity) and gains/100 W, inside BOUNDS. Returns (model, rms)."""
+    keys = list(START)
+
+    def along(centre, far, f):
+        """The point f of the way from the centre to `far`: f = -1 reflects, 0.5 contracts."""
+        return [c + f * (w - c) for c, w in zip(centre, far)]
+
+    def model_of(x):
+        model = {k: (v * 100 if k == "gain_w" else exp(v)) for k, v in zip(keys, x)}
+        return {k: min(BOUNDS[k][1], max(BOUNDS[k][0], v)) for k, v in model.items()}
+
+    def rms(x):
+        errors = [(sim - seen) ** 2 for (sim, _), seen in zip(
+            simulate(model_of(x), floor_spec, start_air, start_air + 2, inputs)[warmup:], measured[warmup:])
+            if seen is not None]
+        return sqrt(sum(errors) / len(errors)) if errors else float("inf")
+
+    x0 = [START[k] / 100 if k == "gain_w" else log(START[k]) for k in keys]
+    simplex = [x0] + [[v + (0.7 if i == j else 0.0) for j, v in enumerate(x0)] for i in range(len(x0))]
+    scored = sorted((rms(x), x) for x in simplex)
+    for _ in range(rounds):
+        (best, _), (worst, xw) = scored[0], scored[-1]
+        centre = [sum(x[j] for _, x in scored[:-1]) / (len(scored) - 1) for j in range(len(x0))]
+        xr = along(centre, xw, -1.0)
+        er = rms(xr)
+        if er < best:                                    # better than all: try going further
+            xe = along(centre, xw, -2.0)
+            ee = rms(xe)
+            scored[-1] = (ee, xe) if ee < er else (er, xr)
+        elif er < scored[-2][0]:
+            scored[-1] = (er, xr)
+        else:                                            # contract towards the centre, or shrink to the best
+            xc = along(centre, xw, 0.5)
+            ec = rms(xc)
+            if ec < worst:
+                scored[-1] = (ec, xc)
+            else:
+                xb = scored[0][1]
+                scored = [scored[0]] + [(rms(x), x) for x in ([b + 0.5 * (v - b) for b, v in zip(xb, x)]
+                                                              for _, x in scored[1:])]
+        scored.sort(key=lambda pair: pair[0])
+        if scored[-1][0] - scored[0][0] < 1e-4:          # the simplex has settled
+            break
+    return model_of(scored[0][1]), scored[0][0]
+
+
+def history(db, zone, since):
+    """The zone's hours from `since`: [(hour, T_out, T_below, setpoint, measured air or None)], gaps carried."""
+    fine = "temp_fine_c" in {column[1] for column in db.execute("PRAGMA table_info(zones)")}
+    temp = "coalesce(temp_fine_c, temp_c)" if fine else "temp_c"       # older tables lack the column
+    logged = rows(db, f"SELECT {HOURLY}, zone, avg({temp}), avg(setpoint_c) FROM zones WHERE ts_utc >= ? "
+                      "GROUP BY 1, 2", since)
+    outdoor = dict(rows(db, f"SELECT {HOURLY}, avg(temp_c) FROM street_consensus WHERE ts_utc >= ? GROUP BY 1", since))
+    own = {hour: (t, setpoint) for hour, z, t, setpoint in logged if z == zone and t is not None}
+    basement = {}                                          # the downstairs rooms' mean, by floor area
+    for hour, z, t, _ in logged:
+        if t is not None and house.ZONES.get(z, ("",))[0] == "basement":
+            weighted, area = basement.get(hour, (0.0, 0.0))
+            basement[hour] = (weighted + house.ZONES[z][1] * t, area + house.ZONES[z][1])
+    if not own or not outdoor:
+        return []
+    below_is_ground = house.FLOORS[zone]["below"] == "ground"
+    out, t_out, t_below, setpoint = [], None, house.GROUND_C, None
+    for hour in range(min(own), max(own) + 1):
+        t_out = outdoor.get(hour, t_out)
+        if not below_is_ground and hour in basement:
+            t_below = basement[hour][0] / basement[hour][1]
+        measured, setpoint = own.get(hour, (None, setpoint))
+        if t_out is not None and setpoint is not None:
+            out.append((hour, t_out, t_below, setpoint, measured))
+    return out
 
 
 def forecast(db_path, hours=48, days=7):
-    """{zone: {"setpoint": {time, value}, "temp": {time, value}, "model": {...}}} for ZONES."""
+    """{zone: {"setpoint", "temp", "floor": {time, value}, "model": {...}}} for ZONES."""
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=days)).isoformat()
     with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)) as db:
+        past = {zone: history(db, zone, since) for zone in ZONES}
         fine = "temp_fine_c" in {column[1] for column in db.execute("PRAGMA table_info(zones)")}
-        temp_c = "coalesce(temp_fine_c, temp_c)" if fine else "temp_c"      # older tables lack the column
-        logged = rows(db, f"SELECT {HOURLY}, zone, avg({temp_c}), min(setpoint_c), max(setpoint_c) FROM zones "
-                          "WHERE ts_utc >= ? GROUP BY 1, 2", since)
-        outdoor = dict(rows(db, f"SELECT {HOURLY}, avg(temp_c) FROM street_consensus WHERE ts_utc >= ? GROUP BY 1",
-                            since))
+        temp_c = "coalesce(temp_fine_c, temp_c)" if fine else "temp_c"
         issued = rows(db, "SELECT max(issued_utc) FROM forecast")
         weather = rows(db, "SELECT ts_utc, temp_c FROM forecast WHERE issued_utc = ? ORDER BY ts_utc",
                        issued[0][0] if issued else None)
@@ -102,9 +193,9 @@ def forecast(db_path, hours=48, days=7):
 
     out = {}
     for zone in ZONES:
-        result = {"setpoint": {"time": [], "value": []}, "temp": {"time": [], "value": []}, "model": {}}
+        result = {"setpoint": {"time": [], "value": []}, "temp": {"time": [], "value": []},
+                  "floor": {"time": [], "value": []}, "model": {}}
         out[zone] = result
-        by_hour = {hour: (t, lo, hi) for hour, z, t, lo, hi in logged if z == zone and t is not None}
         if not schedules[zone] or not latest[zone]:
             result["model"]["why"] = "no stored schedule or no room readings yet"
             continue
@@ -124,39 +215,42 @@ def forecast(db_path, hours=48, days=7):
             result["setpoint"]["time"] += [f"{a:%Y-%m-%d %H:%M:%S}", f"{b:%Y-%m-%d %H:%M:%S}"]
             result["setpoint"]["value"] += [setpoint, setpoint]
 
-        # The temperature: fit on the logged hours, check on the last day, then run on the forecast.
-        history = [(t, lo, hi, outdoor[hour], by_hour[hour + 1][0]) for hour, (t, lo, hi) in sorted(by_hour.items())
-                   if hour + 1 in by_hour and hour in outdoor]
-        model, why = fit(history)
+        # The model: fitted once an hour on the past week, then run from the floor the past left.
         when, end = datetime.fromisoformat(ts).astimezone(LOCAL), start + timedelta(hours=hours)
-        if model is None:                               # no model: hold the last reading
-            result["model"]["why"] = why
+        hist, spec = past[zone], house.FLOORS[zone]
+        measured = [m for *_, m in hist]
+        if sum(m is not None for m in measured) < 48 or not weather:
+            result["model"]["why"] = ("no weather forecast yet" if weather else None) or \
+                f"too few hours to fit ({sum(m is not None for m in measured)}, need 48)"
             result["temp"] = {"time": [f"{when:%Y-%m-%d %H:%M:%S}", f"{end:%Y-%m-%d %H:%M:%S}"],
                               "value": [temp_now, temp_now]}
             continue
-        if not weather:
-            result["model"]["why"] = "no weather forecast yet"
-            continue
-        last_day = sorted(h for h in by_hour if h in outdoor)[-24:]
-        if len(last_day) >= 12:
-            temp, errors = by_hour[last_day[0]][0], []
-            for hour in last_day[1:]:
-                if hour - 1 not in by_hour or hour - 1 not in outdoor:   # a gap: start again from the reading
-                    temp = by_hour[hour][0]
-                    continue
-                temp = step(temp, by_hour[hour - 1][2], outdoor[hour - 1], model)
-                errors.append(temp - by_hour[hour][0])
-            model["rms_k"] = round(sqrt(sum(e * e for e in errors) / len(errors)), 2) if errors else None
-        temp = temp_now
-        result["temp"]["time"].append(f"{when:%Y-%m-%d %H:%M:%S}")
-        result["temp"]["value"].append(temp)
+        key = (str(db_path), zone, hist[-1][0], len(hist))
+        if key not in _cache:
+            inputs, first = [(t_out, t_below, sp) for _, t_out, t_below, sp, _ in hist], next(m for m in measured if m)
+            model, error = fit(spec, first, inputs, measured)
+            floor_now = simulate(model, spec, first, first + 2, inputs, hold=measured)[-1][1]
+            for old in [k for k in _cache if k[:2] == key[:2]]:     # this room's older fits
+                del _cache[old]
+            _cache[key] = (model, error, floor_now)
+        model, error, floor = _cache[key]
+        below = hist[-1][2]
+
+        air = temp_now
+        for name, value in (("temp", air), ("floor", floor)):
+            result[name]["time"].append(f"{when:%Y-%m-%d %H:%M:%S}")
+            result[name]["value"].append(round(value, 2))
         while when < end:
-            setpoint = next((s for a, b, s in plan if a <= when + timedelta(minutes=30) < b), plan[-1][2])
-            temp = step(temp, setpoint, outdoor_at(when + timedelta(minutes=30)), model)
+            mid = when + timedelta(minutes=30)
+            setpoint = next((s for a, b, s in plan if a <= mid < b), plan[-1][2])
+            (air, floor), = simulate(model, spec, air, floor, [(outdoor_at(mid), below, setpoint)])
             when += timedelta(hours=1)
-            result["temp"]["time"].append(f"{when:%Y-%m-%d %H:%M:%S}")
-            result["temp"]["value"].append(round(temp, 2))
-        result["model"].update(model)
+            for name, value in (("temp", air), ("floor", floor)):
+                result[name]["time"].append(f"{when:%Y-%m-%d %H:%M:%S}")
+                result[name]["value"].append(round(value, 2))
+        result["model"].update({k: round(v, 2 if k == "room_kwh_per_k" else 0) for k, v in model.items()},
+                               floor_kwh_per_k=round(spec["area"] * spec["kj_per_m2k"] / 3600, 2),
+                               rms_k=round(error, 2), hours=sum(m is not None for m in measured))
     return out
 
 
@@ -164,14 +258,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", default="p1.sqlite")
     args = parser.parse_args()
+    t0 = time()
     for zone, result in forecast(args.db).items():
-        model = result["model"]
-        if "tau_h" not in model:
-            print(f"{zone}: {model.get('why')}")
+        m = result["model"]
+        if "power_w" not in m:
+            print(f"{zone}: {m.get('why')}")
             continue
-        print(f"{zone}: cools toward outdoors with a time constant of {model['tau_h']} h; heats at up to "
-              f"{model['rate_k_per_h']} K/h (from {model['hours'][0]} cooling and {model['hours'][1]} warming hours); "
-              f"error over the last day {model.get('rms_k', '?')} K")
+        floor = result["floor"]["value"]
+        print(f"{zone} ({m['hours']} hours, model error {m['rms_k']} K rms):\n"
+              f"  floor loop gives {m['power_w']:.0f} W while calling; the room loses {m['loss_w_per_k']:.0f} W/K "
+              f"and gains {m['gain_w']:.0f} W steadily;\n"
+              f"  heat stored: room {m['room_kwh_per_k']} kWh/K, floor {m['floor_kwh_per_k']} kWh/K (fixed); "
+              f"floor now about {floor[0]:.1f} °C")
+    print(f"({time() - t0:.1f} s)")
 
 
 if __name__ == "__main__":
