@@ -9,16 +9,20 @@ the forecast falls below its frost limit during the slot, as frost_rule.py will 
 
 Temperature: per room, a floor (a store of heat: screed over the floor-heating pipes) and the air:
     floor:  C_f dT_f/dt = P u - A h (T_f - T_a) - A U_down (T_f - T_below)
-    air:    C_a dT_a/dt = A h (T_f - T_a) - H (T_a - T_out) + G
+    air:    C_a dT_a/dt = A h (T_f - T_a) - H (T_a - T_out) + G + S sun
 u (0-1) is how open the floor loop is: the model plays evohome too, fully open BAND (0.25 K) under the
 setpoint, shut BAND over it, in between in proportion, every 15 minutes. (Not the logged readings
 under the setpoint: at 0.1 °C they miss the small calls that hold a room at its setpoint.)
 Fixed from the house (house.FLOORS): the floor's area A and heat capacity C_f, its U_down to what lies
 beneath, and h = 10.8 W/m2K from floor to room (EN 1264). Fitted on the last week: P, the loop's
 power while calling (W); H, the room's loss (W/K); C_a, the room's own heat capacity (walls,
-furniture; kWh/K); G, steady gains (neighbours, people, sun; W). The fit is least squares on the
+furniture; kWh/K); G, steady gains (neighbours, people; W); S, the m2 of open window the sun comes in
+through. `sun` is KNMI's sunshine (measured, then forecast) turned onto the facades as balance.py
+does, in W/m2 of window, weighted like house.SUN_HOLES. Heat lost to something at a steady
+temperature (the ground, a neighbour) cannot be told from a steady gain: it lowers G, not H, so H is
+the part that follows outdoors. The fit is least squares on the
 room's temperature with the model running freely after a day of warm-up (Nelder-Mead); its rms
-error comes with it. The four trade off (a larger loss with larger gains fits about as well), so
+error comes with it. The five trade off (a larger loss with larger gains fits about as well), so
 read the forecast, not the single numbers. The floor's temperature is never
 measured: the model carries it, and for the forecast it is first run with the air held to its
 readings, so the floor starts where the past put it.
@@ -35,15 +39,16 @@ from math import exp, log, sqrt
 from time import time
 
 import house
-from balance import HOURLY, LOCAL, rows
+from balance import HOURLY, LOCAL, flat_sunshine, on_facade, rows
 
 ZONES = ("Living Room", "Bedroom")
 BAND = 0.25                             # K: the forecast calls for heat fully this far under the setpoint
 WEEK = 7 * 24 * 60
 H_FLOOR = 10.8                          # W/m2K from a heated floor's surface to the room (EN 1264, at ~4 K)
 SUBSTEPS = 4                            # per hour: 15-minute steps keep the explicit sum stable
-START = {"power_w": 1000.0, "loss_w_per_k": 60.0, "room_kwh_per_k": 2.0, "gain_w": 200.0}
-BOUNDS = {"power_w": (50, 6000), "loss_w_per_k": (2, 400), "room_kwh_per_k": (0.2, 20), "gain_w": (-1500, 3000)}
+START = {"power_w": 1000.0, "loss_w_per_k": 60.0, "room_kwh_per_k": 2.0, "gain_w": 200.0, "sun_m2": 1.0}
+BOUNDS = {"power_w": (50, 6000), "loss_w_per_k": (2, 400), "room_kwh_per_k": (0.2, 20), "gain_w": (-1500, 3000),
+          "sun_m2": (0.05, 20)}
 _cache = {}                             # (db, zone, hour, hours) -> fit: each room is fitted once an hour
 
 
@@ -68,25 +73,33 @@ def segments(points, start, hours):
     return out
 
 
+def window_sun(flat, when):
+    """W/m2 of window from `flat` (sunshine on a flat surface) at `when`, the facades weighted like
+    house.SUN_HOLES. shortcut: every room gets the house's mix of facades; give a room its own in
+    house.FLOORS if its fitted window area looks wrong."""
+    holes = house.SUN_HOLES
+    return sum(hole * on_facade(flat or 0, when, facing) for facing, hole in holes.items()) / sum(holes.values())
+
+
 def valve(setpoint, air):
     """How open the floor loop is (0-1): evohome's call for heat, in proportion near the setpoint."""
     return min(1.0, max(0.0, (setpoint - air) / (2 * BAND) + 0.5))
 
 
 def simulate(model, floor_spec, air, floor, inputs, hold=None):
-    """Run the two parts hour by hour from (air, floor) over inputs [(T_out, T_below, setpoint)];
+    """Run the two parts hour by hour from (air, floor) over inputs [(T_out, T_below, setpoint, sun)];
     returns [(the air's mean over the hour, floor at its end)]. With `hold` (the air's readings, None
     where missing) the air is put back to its reading at each hour's end, so only the floor is carried."""
     area = floor_spec["area"]
     c_floor, to_room, down = area * floor_spec["kj_per_m2k"] * 1e3, area * H_FLOOR, area * floor_spec["u_down"]
     c_air, dt = model["room_kwh_per_k"] * 3.6e6, 3600 / SUBSTEPS
     out = []
-    for k, (t_out, t_below, setpoint) in enumerate(inputs):
-        mean = 0.0
+    for k, (t_out, t_below, setpoint, sun) in enumerate(inputs):
+        gains, mean = model["gain_w"] + model["sun_m2"] * sun, 0.0
         for _ in range(SUBSTEPS):
             into_air = to_room * (floor - air)
             floor += dt / c_floor * (model["power_w"] * valve(setpoint, air) - into_air - down * (floor - t_below))
-            air += dt / c_air * (into_air - model["loss_w_per_k"] * (air - t_out) + model["gain_w"])
+            air += dt / c_air * (into_air - model["loss_w_per_k"] * (air - t_out) + gains)
             mean += air / SUBSTEPS
         if hold is not None and hold[k] is not None:
             air = hold[k]
@@ -95,11 +108,11 @@ def simulate(model, floor_spec, air, floor, inputs, hold=None):
 
 
 def fit(floor_spec, start_air, inputs, measured, warmup=24, rounds=300):
-    """The four parameters that make the freely running model follow `measured` (the air's hourly
-    readings, None where missing) best after `warmup` hours, by Nelder-Mead: a simplex of five trial
-    points that reflects, stretches and shrinks towards lower error, moving all four parameters at
-    once, so it follows the valleys where two trade off (a larger loss with larger gains). It works on
-    log(power, loss, room heat capacity) and gains/100 W, inside BOUNDS. Returns (model, rms)."""
+    """The five parameters that make the freely running model follow `measured` (the air's hourly
+    readings, None where missing) best after `warmup` hours, by Nelder-Mead: a simplex of six trial
+    points that reflects, stretches and shrinks towards lower error, moving all parameters at once,
+    so it follows the valleys where two trade off (a larger loss with larger gains). It works on
+    log(power, loss, room heat capacity, window) and gains/100 W, inside BOUNDS. Returns (model, rms)."""
     keys = list(START)
 
     def along(centre, far, f):
@@ -146,12 +159,14 @@ def fit(floor_spec, start_air, inputs, measured, warmup=24, rounds=300):
 
 
 def history(db, zone, since):
-    """The zone's hours from `since`: [(hour, T_out, T_below, setpoint, measured air or None)], gaps carried."""
+    """The zone's hours from `since`: [(hour, T_out, T_below, setpoint, sun, measured air or None)], gaps
+    carried; sun in W/m2 of window (window_sun), 0 where KNMI has no value."""
     fine = "temp_fine_c" in {column[1] for column in db.execute("PRAGMA table_info(zones)")}
     temp = "coalesce(temp_fine_c, temp_c)" if fine else "temp_c"       # older tables lack the column
     logged = rows(db, f"SELECT {HOURLY}, zone, avg({temp}), avg(setpoint_c) FROM zones WHERE ts_utc >= ? "
                       "GROUP BY 1, 2", since)
     outdoor = dict(rows(db, f"SELECT {HOURLY}, avg(temp_c) FROM street_consensus WHERE ts_utc >= ? GROUP BY 1", since))
+    sunshine = flat_sunshine(db, since)
     own = {hour: (t, setpoint) for hour, z, t, setpoint in logged if z == zone and t is not None}
     basement = {}                                          # the downstairs rooms' mean, by floor area
     for hour, z, t, _ in logged:
@@ -168,7 +183,8 @@ def history(db, zone, since):
             t_below = basement[hour][0] / basement[hour][1]
         measured, setpoint = own.get(hour, (None, setpoint))
         if t_out is not None and setpoint is not None:
-            out.append((hour, t_out, t_below, setpoint, measured))
+            middle = datetime.fromtimestamp(hour * 3600 + 1800, timezone.utc)
+            out.append((hour, t_out, t_below, setpoint, window_sun(sunshine.get(hour), middle), measured))
     return out
 
 
@@ -181,15 +197,20 @@ def forecast(db_path, hours=48, days=7):
         fine = "temp_fine_c" in {column[1] for column in db.execute("PRAGMA table_info(zones)")}
         temp_c = "coalesce(temp_fine_c, temp_c)" if fine else "temp_c"
         issued = rows(db, "SELECT max(issued_utc) FROM forecast")
-        weather = rows(db, "SELECT ts_utc, temp_c FROM forecast WHERE issued_utc = ? ORDER BY ts_utc",
+        weather = rows(db, "SELECT ts_utc, temp_c, rad_wm2 FROM forecast WHERE issued_utc = ? ORDER BY ts_utc",
                        issued[0][0] if issued else None)
         latest = {zone: rows(db, f"SELECT ts_utc, {temp_c}, setpoint_c, zone_mode FROM zones WHERE zone = ? "
                                  "ORDER BY ts_utc DESC LIMIT 1", zone) for zone in ZONES}
         schedules = {zone: stored_schedule(db, zone) for zone in ZONES}
-    weather = [(datetime.fromisoformat(ts), temp) for ts, temp in weather]
+    weather = [(datetime.fromisoformat(ts), temp, rad) for ts, temp, rad in weather]
 
-    def outdoor_at(when):                              # the forecast hour nearest to `when`
-        return min(weather, key=lambda w: abs(w[0] - when))[1] if weather else None
+    def weather_at(start):
+        """(°C, W/m2 of window) for the hour from `start`: the temperature forecast nearest its middle,
+        and the sunshine of the forecast row at its end (rad_wm2 is the mean of the hour before ts)."""
+        def nearest(when):
+            return min(weather, key=lambda w: abs(w[0] - when))
+        return nearest(start + timedelta(minutes=30))[1], window_sun(nearest(start + timedelta(hours=1))[2],
+                                                                     start + timedelta(minutes=30))
 
     out = {}
     for zone in ZONES:
@@ -209,7 +230,7 @@ def forecast(db_path, hours=48, days=7):
         rule = house.FROST_RULE
         if zone == rule["zone"] and weather:
             plan = [(a, b, rule["floor"] if setpoint < rule["floor"] and min(
-                        (t for w, t in weather if a - timedelta(hours=1) <= w <= b), default=99) < rule["frost"]
+                        (t for w, t, _ in weather if a - timedelta(hours=1) <= w <= b), default=99) < rule["frost"]
                      else setpoint) for a, b, setpoint in plan]
         for a, b, setpoint in plan:
             result["setpoint"]["time"] += [f"{a:%Y-%m-%d %H:%M:%S}", f"{b:%Y-%m-%d %H:%M:%S}"]
@@ -227,7 +248,7 @@ def forecast(db_path, hours=48, days=7):
             continue
         key = (str(db_path), zone, hist[-1][0], len(hist))
         if key not in _cache:
-            inputs, first = [(t_out, t_below, sp) for _, t_out, t_below, sp, _ in hist], next(m for m in measured if m)
+            inputs, first = [row[1:5] for row in hist], next(m for m in measured if m)
             model, error = fit(spec, first, inputs, measured)
             floor_now = simulate(model, spec, first, first + 2, inputs, hold=measured)[-1][1]
             for old in [k for k in _cache if k[:2] == key[:2]]:     # this room's older fits
@@ -243,12 +264,13 @@ def forecast(db_path, hours=48, days=7):
         while when < end:
             mid = when + timedelta(minutes=30)
             setpoint = next((s for a, b, s in plan if a <= mid < b), plan[-1][2])
-            (air, floor), = simulate(model, spec, air, floor, [(outdoor_at(mid), below, setpoint)])
+            t_out, sun = weather_at(when)
+            (air, floor), = simulate(model, spec, air, floor, [(t_out, below, setpoint, sun)])
             when += timedelta(hours=1)
             for name, value in (("temp", air), ("floor", floor)):
                 result[name]["time"].append(f"{when:%Y-%m-%d %H:%M:%S}")
                 result[name]["value"].append(round(value, 2))
-        result["model"].update({k: round(v, 2 if k == "room_kwh_per_k" else 0) for k, v in model.items()},
+        result["model"].update({k: round(v, {"room_kwh_per_k": 2, "sun_m2": 1}.get(k, 0)) for k, v in model.items()},
                                floor_kwh_per_k=round(spec["area"] * spec["kj_per_m2k"] / 3600, 2),
                                rms_k=round(error, 2), hours=sum(m is not None for m in measured))
     return out
@@ -267,7 +289,7 @@ def main():
         floor = result["floor"]["value"]
         print(f"{zone} ({m['hours']} hours, model error {m['rms_k']} K rms):\n"
               f"  floor loop gives {m['power_w']:.0f} W while calling; the room loses {m['loss_w_per_k']:.0f} W/K "
-              f"and gains {m['gain_w']:.0f} W steadily;\n"
+              f"and gains {m['gain_w']:.0f} W steadily, plus sun through {m['sun_m2']} m2 of open window;\n"
               f"  heat stored: room {m['room_kwh_per_k']} kWh/K, floor {m['floor_kwh_per_k']} kWh/K (fixed); "
               f"floor now about {floor[0]:.1f} °C")
     print(f"({time() - t0:.1f} s)")

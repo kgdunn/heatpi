@@ -473,12 +473,12 @@ read within about 0.3 K of the room.
 - **Two-state room model** (`rooms.py`, 28 Nov). Two heat stores per room, in W and J/K:
 
       floor:  C_f dT_f/dt = P x valve - A h (T_f - T_room) - A U_down (T_f - T_below)
-      room:   C_r dT_r/dt = A h (T_f - T_room) - H (T_room - T_out) + G
+      room:   C_r dT_r/dt = A h (T_f - T_room) - H (T_room - T_out) + G + S x sun
 
   Fixed from `house.FLOORS`: the area A, the floor's store C_f (70 mm screed, 140 kJ/m2K: living
   room 2.1 kWh/K, bedroom 1.3), h = 10.8 W/m2K (EN 1264), and U_down to the basement or the ground.
-  Fitted on the week: P (the loop's heat while its valve is open), H (W/K), C_r and G (a steady gain:
-  people, appliances, neighbours, sun on average). The valve opens in proportion between 0.25 K
+  Fitted on the week: P (the loop's heat while its valve is open), H (W/K), C_r, G (a steady gain:
+  people, appliances, neighbours) and S (m2 of open window; sun added the same day, below). The valve opens in proportion between 0.25 K
   above and below the setpoint, like evohome's; taking "calling" from the readings instead biased
   the fit, because 0.1 °C readings hide a valve that holds the setpoint. Nelder-Mead in log space,
   scored on a free run of the week after a 24 h warm-up: about 0.1 s for both rooms on the Pi, once
@@ -489,6 +489,24 @@ read within about 0.3 K of the room.
   them as a set, not one by one; judge the model by its forecast. On a synthetic week made with
   known values: fitted to 0.06-0.08 K; fitted on 5 days, then 48 h blind: rms 0.06 K, worst 0.17 K,
   against 0.5-0.9 K for holding the last reading.
+  First fit on the Pi (28 Nov, without sun): living room P 3.7 kW, H 83 W/K, G 98 W, C_r 1.65 kWh/K,
+  error 0.55 K; bedroom P 0.58 kW, H 18 W/K, G 259 W, C_r 0.94 kWh/K, error 0.35 K. Two readings:
+  (1) The living room's 0.55 K is far above the synthetic 0.07 K. The week held the sunny 22 Nov
+  (22.5 °C at 15:00, heat pump off), and a steady G cannot follow sun. On synthetic weeks with one
+  sunny day, the model without sun errs 0.2-0.36 K and with sun 0.05-0.08 K, finding the true
+  window within 10 %; without sun in the data both give 0.05 K. So sun is now an input: KNMI's
+  measured sunshine for the past, the forecast's for the next 48 h, turned onto the facades as
+  balance.py does, times a fitted window area S. The 0.5 °C readings before 28 Nov leave about
+  0.15 K of error that no model removes.
+  (2) The bedroom's H of 18 W/K is not its whole loss. Heat lost to something at a steady
+  temperature (the ground at 11 °C, the technical room) cannot be told from a steady gain over one
+  week: it lowers G instead of raising H. So H is only the part that follows outdoors, and G (259 W)
+  is what is left of the gains after those losses. Part of G is the living room's floor: at
+  `u_down` 1.0 its 55 m2 at 22.3 °C give about 0.2 kW down, about 0.13 kW of it over the bedroom's
+  33 m2. Next for the MPC: couple the two rooms, the bedroom's gain from above following the living
+  room's floor, so heating one shows in the other.
+  The floor's temperature is the model's hidden state: `rooms.py` prints "floor now about X °C".
+  Reading the floor with the infrared thermometer right after (8 spots, mean) tests it directly.
   **Logeer floor, unheated for several days (28 Nov):** 15, 16, 15, 15 °C, the room about 18 °C.
   A floor 2.5 K under its room takes in about 16 W/m2 (radiation alone 5.5 W/m2K, and a cold floor
   convects little). Steady, after days without heat, that must go down: at the 80 mm PIR of the
