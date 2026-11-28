@@ -162,10 +162,10 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   needs the intercept, so it is not affected.
 - **Room forecasts** (`rooms.py`, 28 Nov): the live view draws, for the living room and the bedroom,
   the setpoint evohome will ask (the stored schedule; an override until the next switch; the frost
-  rule's lift on frosty nights) dotted, and a forecast of the room dashed. The room model is one
-  state: it cools toward outdoors with a time constant tau and heats at up to `rate` K/h, both fitted
-  on the last 7 days. No sun, no neighbours, no floor mass: the hover gives its error over the last
-  day. This is the first plant model for an MPC.
+  rule's lift on frosty nights) dotted, and a forecast of the room dashed. The first room model was
+  one state: it cooled toward outdoors with a time constant tau and heated at up to `rate` K/h, both
+  fitted on the last 7 days. The same day it became two states, room and floor (below: "Two-state
+  room model"). The hover gives the model's error over the week.
   First fit on the Pi (28 Nov): living room tau 111 h, up to 0.48 K/h; at −4 °C that is a net
   0.28 K/h, as seen on 27 Nov (17.0 → 18.5 °C in 5.5 h). From 19 °C on a frosty night the room
   drops only to about 17.4 °C, and climbing back takes about 6 h: heating must start near 01:30
@@ -470,6 +470,36 @@ read within about 0.3 K of the room.
   model cannot see this: the bedroom needs a second state, the floor (heated by the loop while the
   valve is open, giving heat to the air). The same holds for the living room's floor. That is the
   next step for the room model and the MPC.
+- **Two-state room model** (`rooms.py`, 28 Nov). Two heat stores per room, in W and J/K:
+
+      floor:  C_f dT_f/dt = P x valve - A h (T_f - T_room) - A U_down (T_f - T_below)
+      room:   C_r dT_r/dt = A h (T_f - T_room) - H (T_room - T_out) + G
+
+  Fixed from `house.FLOORS`: the area A, the floor's store C_f (70 mm screed, 140 kJ/m2K: living
+  room 2.1 kWh/K, bedroom 1.3), h = 10.8 W/m2K (EN 1264), and U_down to the basement or the ground.
+  Fitted on the week: P (the loop's heat while its valve is open), H (W/K), C_r and G (a steady gain:
+  people, appliances, neighbours, sun on average). The valve opens in proportion between 0.25 K
+  above and below the setpoint, like evohome's; taking "calling" from the readings instead biased
+  the fit, because 0.1 °C readings hide a valve that holds the setpoint. Nelder-Mead in log space,
+  scored on a free run of the week after a 24 h warm-up: about 0.1 s for both rooms on the Pi, once
+  an hour. Today's floor temperature is estimated by running the floor with the room held to its
+  readings, and the forecast starts from it. The live view draws only the room; `/api/forecast`
+  also gives the floor.
+  The four fitted numbers trade off (a bigger P with a bigger H fits much the same week), so read
+  them as a set, not one by one; judge the model by its forecast. On a synthetic week made with
+  known values: fitted to 0.06-0.08 K; fitted on 5 days, then 48 h blind: rms 0.06 K, worst 0.17 K,
+  against 0.5-0.9 K for holding the last reading.
+  **Logeer floor, unheated for several days (28 Nov):** 15, 16, 15, 15 °C, the room about 18 °C.
+  A floor 2.5 K under its room takes in about 16 W/m2 (radiation alone 5.5 W/m2K, and a cold floor
+  convects little). Steady, after days without heat, that must go down: at the 80 mm PIR of the
+  documents (U 0.2) the floor would sit within 0.2 K of the room. So under the Logeer (8 m2) the
+  floor loses like an uninsulated slab, room to soil (11 °C) about 2-3 W/m2K: about 0.13 kW, a small part
+  of the whole house's W/K, so the balance cannot rule it out. The technical room's floor (13-18 °C)
+  said the same. Before believing it: (1) masking tape on the floor (emissivity 0.95) and read the
+  tape, not the finish, as a shiny finish reflects colder surfaces; (2) the same 4 spots again in a
+  few days; (3) the same reading on the bedroom floor while its heating is off. If it holds, split
+  the Logeer off the basement floor in `house.py`. Test 3 tells whether the bedroom's `u_down`
+  (0.3), which the room model uses, needs the same change.
 - To tell missing insulation from bridging: a line of readings every 15 cm across 1.2 m at
   shoulder height. Cold stripes about 60 cm apart are studs (insulation there, but bridged); an
   even 2 K under the room is no insulation.
@@ -511,10 +541,9 @@ outdoors. Use this decay for the building's thermal mass in the hourly model.
    are balanced (the unit's settings); insulate the two bare ducts to and from our rooms in the
    cold cupboard (about 80 W per metre of both; measure their length and diameter first); note
    the flow setting in m3/h. Log each step with `note.py`.
-5. To do, the home above: a HomeWizard P1 on its own smart meter, reachable from the Pi. Its gas
-   is the boiler's heat input, so with the tado temperature the home above gets its own heat
-   balance, and the ceiling between us can be measured both ways. `p1_logger.py` then needs a
-   second meter (host and token).
+5. Logeer floor (15-16 °C in an 18 °C room after days unheated; "Two-state room model" above):
+   read masking tape stuck on the same 4 spots, again in a few days, and the bedroom floor the
+   same way while its heating is off. Note the room temperature each time.
 6. Surface temperatures with the same infrared thermometer, on a cold morning, best while the home
    above is cold: the kitchen ceiling, with the top of an inner wall as reference (the living-room
    ceiling read 17.8 °C on 28 Nov), the SE wall in the basement (4 spots, like the NW

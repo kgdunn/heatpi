@@ -19,6 +19,12 @@ PEOPLE_W = 130                  # body heat of the people at home, averaged over
 HEAT_CURVE, MAX_FLOW_C = 1.00, 45.0
 HEATING_BELOW_C = 16.0          # the Vaillant heats only below this outdoor temperature ("OT switch-off")
 COP_SCALE_DEFAULT = 0.8         # real COP / guide COP before any counters are logged (Nov 2026 gave 0.73-0.84)
+# rooms.py's two-part model: each modelled zone's heated floor. Area from ZONES; heat capacity: about 70 mm of
+# screed (2000 kg/m3 x 1 kJ/kgK = 140 kJ/m2K, est); u_down: W/m2K to what lies beneath (est): the bedroom's
+# slab over the ground (80 mm PIR, doc, plus the soil), the living room's floor over the basement rooms
+# (insulation under its pipes unknown: question 8 in NOTES).
+FLOORS = {"Living Room": {"area": 55, "below": "basement", "u_down": 1.0, "kj_per_m2k": 140},
+          "Bedroom": {"area": 33, "below": "ground", "u_down": 0.3, "kj_per_m2k": 140}}
 # frost_rule.py: on a night with frost in the forecast, lift this zone's setpoint slots below the floor.
 FROST_RULE = {"zone": "Living Room", "floor": 18.0, "frost": 0.0}
 
