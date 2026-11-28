@@ -25,7 +25,7 @@
                  vertical-align: middle; margin: 0 6px 0 5px; }
   #legend .group { display: inline-flex; align-items: center; gap: 0 8px; margin-left: 8px; }  /* wraps as one */
   #legend .group > span { color: #6b6a66; }
-  #version { font-size: 11px; line-height: 1.3; color: #6b6a66; text-align: right; }
+  #version { display: flex; gap: 14px; font-size: 11px; line-height: 1.3; color: #6b6a66; text-align: right; }
   #version b { color: #b3261e; }
   @media (max-width: 760px) {      /* phone: the code version top right, the time range on its own line */
     header { column-gap: 8px; }
@@ -51,7 +51,7 @@
   <a href="balance.html">Heat balance</a>
   <a href="schedule.html">Schedules</a>
   <span id="status"></span>
-  <div id="version"></div>
+  <div id="version"><div id="fresh"></div><div id="code"></div></div>
   <div id="legend"></div>
 </header>
 <div id="plots"></div>
@@ -66,6 +66,7 @@ const KNMI = "#6da7ec";                            // light blue: the official s
 const HOUR = 3600e3;
 let data = null;                                   // last fetch, reused when the screen rotates
 let view = 0;                                      // bumped by Refresh or a new range: resets any zoom
+let loadedAt = 0;                                  // when the data last arrived (ms)
 
 async function getSeries(name, hours) {
   const r = await fetch(`/api/${name}?hours=${hours}`);
@@ -306,7 +307,7 @@ function xWindow(start, end) {
 // "Code update / 21 Nov 12:30 UTC": when the code the Pi runs was committed (hover: hash and message).
 function showVersion(v) {
   if (!v.time) return;
-  const d = new Date(v.time * 1000), el = document.getElementById("version");
+  const d = new Date(v.time * 1000), el = document.getElementById("code");
   el.innerHTML = `Code update<br>${d.getUTCDate()} ${d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ` +
                  `${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
   el.title = `${v.commit}: ${v.subject}`;
@@ -314,6 +315,24 @@ function showVersion(v) {
     el.innerHTML += "<br><b>Server needs a restart</b>";
     el.title += `\nThe server still runs older ${v.stale.join(", ")}. On the Pi: sudo systemctl restart dashboard`;
   }
+}
+
+// "Latest data / 21:40": the newest reading on the page (with the date when not today). A logger that
+// has stopped shows in red with its age, so it is seen at once, not as a flat line days later.
+// Minutes after which each source counts as late: about three of its own intervals.
+const LATE_AFTER = [["power", "P1", 10], ["evohome", "evohome", 30], ["tado", "tado", 75], ["gasEnergy", "BnB P1", 30],
+                    ["tech", "room sensor", 10], ["knmi", "KNMI", 60], ["outdoor", "street", 240]];   // street: hourly means, published 1-2 h late
+function showFresh(d) {
+  const el = document.getElementById("fresh"), lastOf = s => s.time.length ? s.time[s.time.length - 1] : null;
+  const newest = LATE_AFTER.map(([key]) => lastOf(d[key])).filter(Boolean).sort().pop();
+  if (!newest) { el.textContent = ""; return; }
+  const t = new Date(toTime(newest)), today = t.toDateString() === new Date().toDateString();
+  const age = min => min < 120 ? `${Math.round(min)} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`;
+  const late = LATE_AFTER.map(([key, name, after]) => [name, (Date.now() - toTime(lastOf(d[key]) ?? "")) / 60e3, after])
+    .filter(([, min, after]) => min > after).map(([name, min]) => `${name} ${age(min)}`);   // no data: NaN, not late
+  el.innerHTML = `Latest data<br>${today ? "" : `${t.getDate()} ${t.toLocaleString("en-GB", { month: "short" })} `}` +
+                 `${two(t.getHours())}:${two(t.getMinutes())}` + (late.length ? `<br><b>late: ${late.join(", ")}</b>` : "");
+  el.title = `Page loaded ${new Date().toLocaleTimeString("en-GB")}`;
 }
 
 function render() {
@@ -486,6 +505,8 @@ async function load() {
     const gasPrior = hours <= 24 ? priorDay(gasEnergy, start) : { time: [], kwh: [] };
     data = { hours, start, end: now.getTime() + ahead * HOUR, zones: byZone(zones), evohome: zones, outdoor, knmi, energy,
              prior, power, tech, noise, fc, bnb: byZone(tado), tado, gas, gasEnergy, gasPrior };
+    showFresh(data);
+    loadedAt = Date.now();
     render();
   } catch (e) {
     status.textContent = `Error: ${e.message}`;
@@ -510,6 +531,8 @@ document.getElementById("hours").onchange = resetAndLoad;
 document.getElementById("refresh").onclick = resetAndLoad;
 load();
 setInterval(load, 5 * 60 * 1000);   // new evohome data arrives every 10 min
+// A phone pauses timers in a tab it does not show: back on screen, fetch at once if the data is old.
+document.addEventListener("visibilitychange", () => !document.hidden && Date.now() - loadedAt > 60e3 && load());
 </script>
 </body>
 </html>
