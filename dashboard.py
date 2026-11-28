@@ -80,15 +80,35 @@ def energy(hours):
     return out
 
 
+DAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+TADO_DAYS = {**{day: [i] for i, day in enumerate(DAYS)}, "MONDAY_TO_FRIDAY": [0, 1, 2, 3, 4],
+             "MONDAY_TO_SUNDAY": list(range(7))}     # tado's day types: one day, weekdays, or every day
+
+
 def schedule(hours):
-    """Every zone's newest stored weekly schedule (evohome_logger.py reads it every 6 hours), as columns:
-    zone, day (0 = Monday), start ("HH:MM", local), setpoint_c, and when it was read (local time).
+    """Every room's newest stored weekly schedule as switchpoints, in columns: zone, day (0 = Monday),
+    start ("HH:MM", local), setpoint_c (None: heating off), when it was read (local time) and source.
+    evohome's zones come from `schedule` (read every 6 hours), the home above from `tado_schedule`
+    (read once a day; tado gives blocks, whose starts are the switchpoints).
     `hours` is not used: a schedule has no time window."""
     with closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True)) as db:
-        rows = db.execute("SELECT zone, day, start, setpoint_c, fetched_utc FROM schedule s WHERE fetched_utc = "
-                          "(SELECT max(fetched_utc) FROM schedule WHERE zone = s.zone) ORDER BY zone, day, start"
-                          ).fetchall()
-    names = ("zone", "day", "start", "setpoint_c", "read")
+        rows = [(*row, "evohome") for row in db.execute(
+            "SELECT zone, day, start, setpoint_c, fetched_utc FROM schedule s WHERE fetched_utc = "
+            "(SELECT max(fetched_utc) FROM schedule WHERE zone = s.zone)")]
+        try:
+            tado = db.execute("SELECT room, raw, fetched_utc FROM tado_schedule t WHERE fetched_utc = (SELECT "
+                              "max(fetched_utc) FROM tado_schedule WHERE room = t.room AND raw NOT LIKE '{\"error\"%')"
+                              ).fetchall()
+        except sqlite3.OperationalError:              # no tado_schedule table yet
+            tado = []
+    for room, raw, fetched in tado:
+        for block in json.loads(raw).get("schedule", []):
+            setting = block.get("setting") or {}
+            value = (setting.get("temperature") or {}).get("value") if setting.get("power") == "ON" else None
+            days = TADO_DAYS.get(block.get("dayType"), [])
+            rows += [(room, day, block["start"], value, fetched, "tado") for day in days]
+    rows.sort(key=lambda r: (r[5], r[0], r[1], r[2]))
+    names = ("zone", "day", "start", "setpoint_c", "read", "source")
     data = {n: list(col) for n, col in zip(names, zip(*rows))} if rows else {n: [] for n in names}
     data["read"] = [datetime.fromisoformat(t).astimezone(LOCAL).strftime("%Y-%m-%d %H:%M") for t in data["read"]]
     return data

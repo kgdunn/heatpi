@@ -59,12 +59,14 @@
 
 <script>
 // Colour follows the room, as on the live view; within a room, darker = a higher setpoint.
-const ROOM_COLOR = { "Badkamer": "#2a78d6", "Bedroom": "#eb6834", "Logeer": "#1f9e89", "Living Room": "#b0389b" };
+const ROOM_COLOR = { "Badkamer": "#2a78d6", "Bedroom": "#eb6834", "Logeer": "#1f9e89", "Living Room": "#b0389b",
+                     "BnB": "#8a6d00" };            // BnB: the home above, from its tado
 const UPSTAIRS = new Set(["Living Room"]);
 const NEUTRAL = "#5b5a56", SURFACE = [252, 252, 251], INK = [11, 11, 11];
 const LOW = 15, HIGH = 22;                 // °C: the palest and the fullest colour
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const two = n => String(n).padStart(2, "0");
+const degrees = s => (s == null ? "off" : `${s.toFixed(1)} °C`);   // null: heating off in that block
 const clock = m => `${two(Math.floor(m / 60) % 24)}:${two(m % 60)}`;
 const minutes = hhmm => 60 * Number(hhmm.slice(0, 2)) + Number(hhmm.slice(3, 5));
 const el = (tag, text, className) => { const e = document.createElement(tag);
@@ -91,7 +93,7 @@ function blocks(points) {
 // A block's colour: the room's colour mixed into the page, more of it for a higher setpoint. The label
 // inside takes white or near-black, whichever stands out more against that mix.
 function shade(hex, setpoint) {
-  const t = Math.min(1, Math.max(0, (setpoint - LOW) / (HIGH - LOW))), alpha = 0.18 + 0.82 * t;
+  const t = Math.min(1, Math.max(0, ((setpoint ?? LOW) - LOW) / (HIGH - LOW))), alpha = 0.18 + 0.82 * t;
   const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).map((c, i) => Math.round(SURFACE[i] + alpha * (c - SURFACE[i])));
   const lum = c => { const l = c.map(v => v / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
                      return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
@@ -124,11 +126,11 @@ function roomCard(name, week, live, today) {
   if (live?.temp_c != null) parts.push(["Now ", `${live.temp_c.toFixed(1)} °C`]);
   if (live?.setpoint_c != null) parts.push([", setpoint ", `${live.setpoint_c.toFixed(1)} °C`]);
   for (const [text, value] of parts) now.append(text, el("b", value));
+  const following = !live?.zone_mode || ["follow_schedule", "schedule"].includes(live.zone_mode);
   if (live && current && live.setpoint_c !== current.setpoint)
-    now.append(` (the schedule says ${current.setpoint.toFixed(1)} °C${live.zone_mode && live.zone_mode !== "follow_schedule"
-                                                                        ? `: ${live.zone_mode.replaceAll("_", " ")}` : ""})`);
-  if (next) now.append(`. Next: ${inDays ? DAYS[(weekday(today) + inDays) % 7] + " " : ""}${clock(next.from)} → `,
-                       el("b", `${next.setpoint.toFixed(1)} °C`), ".");
+    now.append(` (the schedule says ${degrees(current.setpoint)}${following ? "" : `: ${live.zone_mode.replaceAll("_", " ")}`})`);
+  if (next) now.append(`${now.childNodes.length ? ". " : ""}Next: ${inDays ? DAYS[(weekday(today) + inDays) % 7] + " " : ""}${clock(next.from)} → `,
+                       el("b", degrees(next.setpoint)), ".");
 
   // The week: one row per day, Monday first, a block per setpoint, the label inside where it fits.
   const grid = el("div", null, "week"), axis = el("div", null, "axis");
@@ -137,13 +139,13 @@ function roomCard(name, week, live, today) {
   week.forEach((day, d) => {
     const isToday = d === weekday(today), bar = el("div", null, "bar");
     bar.setAttribute("role", "img");
-    bar.setAttribute("aria-label", `${DAYS[d]}: ` + day.map(b => `from ${clock(b.from)} ${b.setpoint.toFixed(1)} °C`).join(", "));
+    bar.setAttribute("aria-label", `${DAYS[d]}: ` + day.map(b => `from ${clock(b.from)} ${degrees(b.setpoint)}`).join(", "));
     for (const b of day) {
       const seg = el("span", null, "seg"), { fill, text } = shade(color, b.setpoint);
       Object.assign(seg.style, { left: `${100 * b.from / 1440}%`, width: `calc(${100 * (b.to - b.from) / 1440}% - 2px)`,
                                  background: fill, color: text });
-      seg.title = `${DAYS[d]} ${clock(b.from)}–${clock(b.to)}: ${b.setpoint.toFixed(1)} °C`;
-      seg.append(el("b", Number.isInteger(b.setpoint) ? String(b.setpoint) : b.setpoint.toFixed(1)));
+      seg.title = `${DAYS[d]} ${clock(b.from)}–${clock(b.to)}: ${degrees(b.setpoint)}`;
+      seg.append(el("b", b.setpoint == null ? "off" : Number.isInteger(b.setpoint) ? String(b.setpoint) : b.setpoint.toFixed(1)));
       bar.append(seg);
     }
     if (isToday) { const line = el("span", null, "nowline");
@@ -155,7 +157,7 @@ function roomCard(name, week, live, today) {
   const details = el("details"), table = el("table");
   details.append(el("summary", "Switch times"), table);
   week.forEach((day, d) => { const row = table.insertRow();
-    const cell = el("td"); cell.append(...day.map(b => el("span", `${clock(b.from)} → ${b.setpoint.toFixed(1)}`)));
+    const cell = el("td"); cell.append(...day.map(b => el("span", `${clock(b.from)} → ${b.setpoint == null ? "off" : b.setpoint.toFixed(1)}`)));
     row.append(el("td", DAYS[d]), cell); });
 
   card.append(title, now, grid, details);
@@ -174,32 +176,38 @@ function fitLabels() {
 let data = null;
 function render() {
   if (!data) return;
-  const { sched, zones } = data, today = new Date(), rooms = document.getElementById("rooms");
-  const names = [...new Set(sched.zone)].sort((a, b) => UPSTAIRS.has(a) - UPSTAIRS.has(b) || a.localeCompare(b));
-  const live = {};                                     // the newest reading of each zone
-  zones.time.forEach((_, i) => { live[zones.zone[i]] = { temp_c: zones.temp_c[i], setpoint_c: zones.setpoint_c[i],
-                                                         zone_mode: zones.zone_mode?.[i] }; });
+  const { sched, zones, tado } = data, today = new Date(), rooms = document.getElementById("rooms");
+  // evohome's rooms first (downstairs, then upstairs), then the home above from its tado.
+  const above = new Set(sched.zone.filter((_, i) => sched.source?.[i] === "tado"));
+  const names = [...new Set(sched.zone)].sort((a, b) => above.has(a) - above.has(b) || UPSTAIRS.has(a) - UPSTAIRS.has(b) ||
+                                                        a.localeCompare(b));
+  const live = {};                                     // the newest reading of each room
+  for (const d of [zones, tado])
+    d.time.forEach((_, i) => { live[d.zone[i]] = { temp_c: d.temp_c[i], setpoint_c: d.setpoint_c[i],
+                                                   zone_mode: d.zone_mode?.[i] ?? d.mode?.[i] }; });
   rooms.replaceChildren(...names.map(name => {
     const points = sched.zone.flatMap((z, i) => (z === name ? [{ day: sched.day[i], start: sched.start[i], setpoint: sched.setpoint_c[i] }] : []));
     return roomCard(name, blocks(points), live[name], today);
   }));
   const read = new Date(([...new Set(sched.read)].sort().at(-1) ?? "").replace(" ", "T"));
   document.getElementById("intro").textContent =
-    `Each room's weekly schedule in evohome: darker is warmer, the number is the setpoint in °C, the black line is now. ` +
-    `Read from evohome on ${read.getDate()} ${read.toLocaleString("en-GB", { month: "short" })} at ` +
-    `${two(read.getHours())}:${two(read.getMinutes())}, and every 6 hours after that. A setpoint now that differs from ` +
-    `the schedule is an override (by hand, away or eco) or evohome warming up early for the next block.`;
+    `Each room's weekly schedule: darker is warmer, the number is the setpoint in °C, the black line is now. ` +
+    `Our rooms from evohome (read every 6 hours), the BnB above from its tado (read once a day); newest read ` +
+    `${read.getDate()} ${read.toLocaleString("en-GB", { month: "short" })} at ${two(read.getHours())}:${two(read.getMinutes())}. ` +
+    `A setpoint now that differs from the schedule is an override (by hand, away, holiday or eco) or evohome ` +
+    `warming up early for the next block.`;
   fitLabels();
 }
 
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [sched, zones] = await Promise.all([
+    const [sched, zones, tado] = await Promise.all([
       fetch("/api/schedule").then(r => (r.ok ? r.json() : Promise.reject(r))),
-      fetch("/api/zones?hours=1").then(r => (r.ok ? r.json() : { time: [], zone: [] }))]);
+      fetch("/api/zones?hours=1").then(r => (r.ok ? r.json() : { time: [], zone: [] })),
+      fetch("/api/tado?hours=1").then(r => (r.ok ? r.json() : { time: [], zone: [] })).catch(() => ({ time: [], zone: [] }))]);
     if (!sched.zone.length) throw new Error("no schedule stored yet");
-    data = { sched, zones };
+    data = { sched, zones, tado };
     const now = new Date();
     status.textContent = `updated ${two(now.getHours())}:${two(now.getMinutes())}`;
     render();
