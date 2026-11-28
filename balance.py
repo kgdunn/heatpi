@@ -242,6 +242,17 @@ def cop_model(db):
     return cop, periods
 
 
+def flat_sunshine(db, since):
+    """{hour: W/m2 on a flat surface}: the 10-minute values of the last days (knmi_temp.py; an hour
+    needs 4 of its 6), replaced by KNMI's checked hourly values once those are published, two days later."""
+    sunshine = dict(rows(db, "SELECT (CAST(strftime('%s', substr(ts_utc, 1, 19)) AS INTEGER) - 600) / 3600, "
+                             "avg(rad_wm2) FROM knmi_live WHERE ts_utc >= ? GROUP BY 1 HAVING count(rad_wm2) >= 4",
+                         since))
+    sunshine.update(rows(db, f"SELECT {HOURLY}, rad_wm2 FROM knmi_hourly WHERE ts_utc >= ? "
+                             "AND rad_wm2 IS NOT NULL", since))
+    return sunshine
+
+
 def hourly(db_path, since, inside=None):
     """One dict per hour with every term in kWh, for hours where power and all temperatures exist.
     `inside` (°C) stands in for the rooms in hours without room temperatures (before 20 Nov 2026)."""
@@ -251,13 +262,7 @@ def hourly(db_path, since, inside=None):
         zones = rows(db, f"SELECT {HOURLY}, zone, avg(temp_c) FROM zones WHERE ts_utc >= ? GROUP BY 1, 2", since)
         outdoor = dict(rows(db, f"SELECT {HOURLY}, avg(temp_c) FROM street_consensus WHERE ts_utc >= ? GROUP BY 1",
                             since))
-        # Sunshine: the 10-minute values of the last days (knmi_temp.py; an hour needs 4 of its 6),
-        # replaced by KNMI's checked hourly values once those are published, two days later.
-        sunshine = dict(rows(db, "SELECT (CAST(strftime('%s', substr(ts_utc, 1, 19)) AS INTEGER) - 600) / 3600, "
-                                 "avg(rad_wm2) FROM knmi_live WHERE ts_utc >= ? GROUP BY 1 HAVING count(rad_wm2) >= 4",
-                             since))
-        sunshine.update(rows(db, f"SELECT {HOURLY}, rad_wm2 FROM knmi_hourly WHERE ts_utc >= ? "
-                                 "AND rad_wm2 IS NOT NULL", since))
+        sunshine = flat_sunshine(db, since)
         cop_at, _ = cop_model(db)
         jumps = rows(db, STEPS, since, *HEATER_W)
     if not power:
