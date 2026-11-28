@@ -10,13 +10,14 @@ it got here, the heating system, findings and open items are in @NOTES.md. Read 
   checkout of this repo (github.com/kgdunn/heatpi, public).
 - **Data:** `~/p1-logger/p1.sqlite`, WAL mode, all times in UTC (`2026-11-21T09:23:00+00:00`).
   Never committed: `.gitignore` covers `*.sqlite`, `*.log`, `data/`, `.venv/`.
-- **Secrets** live outside the repo: `~/.p1_token` (HomeWizard P1), `~/.evohome` (TCC e-mail and
+- **Secrets** live outside the repo: `~/.p1_token` and `~/.p1_token_bnb` (the two HomeWizard P1s), `~/.evohome` (TCC e-mail and
   password, chmod 600), `~/.knmi` (KNMI EDR key, set up on 22 Nov 2026), `~/.airbnb_ical` (the home above's calendar link;
   its token gives read access to the bookings), `~/.tado` (tado refresh token and home id, chmod 600;
   rotated at every use, so only `tado_logger.py` may use it). Never print, log or commit them.
   The repo is public: keep personal details (address, e-mail, routines) out of code and notes.
 - **Dashboard:** http://192.168.86.42:8080 on the home network only. Never expose it to the internet.
-- **P1 meter:** HomeWizard P1 at 192.168.86.38 (DHCP reservation), local API v2.
+- **P1 meter:** HomeWizard P1 at 192.168.86.38 (DHCP reservation), local API v2. The home above has its
+  own at 192.168.86.44 (`p1meter-09A600`, from 28 Nov 2026): token `~/.p1_token_bnb`, table `p1_bnb`.
 
 ## Working with Kevin
 
@@ -52,6 +53,7 @@ On the Pi itself, read only, so the loggers are never blocked:
 | What | Runs as | Writes |
 |---|---|---|
 | `p1_logger.py` | service `p1-logger`, every 10 s, flushed once a minute | `p1` |
+| `p1_logger.py --meter bnb` | service `p1-logger-bnb`, the home above's meter, same rhythm | `p1_bnb` |
 | `evohome_logger.py` | service `evohome-logger`, every 10 min, `.venv` (Python 3.13, evohome-async 3.2.2); schedules every 6 h | `zones`, `schedule` |
 | `room_logger.py` | service `room-logger`, DHT22 on GPIO 12, 1/min | `room` |
 | `loudness_logger.py` | service `loudness-logger`, Grove Base Hat A0 (I2C 0x04), 10 Hz → 1/min | `loudness` |
@@ -73,6 +75,7 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
 | Table | Rows | Columns and notes |
 |---|---|---|
 | `p1` | every 10 s | `power_w`, `power_l1_w`, `power_l2_w`, `power_l3_w`, `energy_import_kwh`, `energy_export_kwh`, `average_power_15m_w`, `gas_m3`, `gas_ts`, `meter_ts`. Three-phase house; the heat pump is on L1. |
+| `p1_bnb` | every 10 s, from 28 Nov 2026 | The home above's own meter, the same columns as `p1`. Its `gas_m3` is the home above's gas: its boiler's heat input. |
 | `zones` | every 10 min, since 20 Nov 2026 ~22:00 local | `zone`, `temp_c`, `setpoint_c`, `zone_mode`, `system_mode`, `temp_fine_c` (0.1 °C from the v1 API, since 28 Nov 2026; NULL when v1 failed). Zones: Badkamer, Bedroom, Logeer (downstairs), Living Room (upstairs). |
 | `schedule` | when a zone's schedule changes (read every 6 h) | One row per switchpoint: `fetched_utc` (when read), `zone`, `day` (0 = Monday), `start` (local "HH:MM"), `setpoint_c`. The newest `fetched_utc` per zone is the schedule in force; older ones are its history. |
 | `room` | 1/min | technical room (basement): `temp_c`, `rh`, `n` reads |
