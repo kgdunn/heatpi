@@ -105,9 +105,12 @@ every settings change are in the `events` table (`python3 note.py` lists them).
 - **Schedules page** (28 Nov): one page for every room's weekly schedule: our four evohome zones,
   then the BnB above from its tado (its newest successful daily read; a block with heating off
   reads "off").
-- **BnB gas** (28 Nov): the home above's own P1 meter (`p1_bnb`) reports its gas. The BnB panel shades
-  it per hour on a right axis, as kW of fuel: the hour's last reading minus the hour before's, x 8.79
-  kWh/m³ (Dutch gas, lower heating value). It includes hot water (a combi boiler) and any gas cooking.
+- **BnB gas** (28 Nov): the home above's own P1 meter (`p1_bnb`) reports its gas. It has its own panel
+  beside the BnB's temperature, drawn like the heat pump: kWh of fuel since midnight (every 10
+  minutes, from the reading in force at midnight; the day before in pink) or, after a tap on either
+  title, kW per hour (the hour's last reading minus the hour before's). 8.79 kWh/m³: Dutch gas, lower
+  heating value. It includes hot water (a combi boiler) and any gas cooking. The technical room has
+  the fourth row to itself, full width; the page scrolls on a short screen.
 - **BnB panel** (28 Nov): the home above's tado temperature and setpoint, bottom left on its own
   scale, with the setpoint ahead until and after tado's next scheduled change (dotted) and a blue
   mark wherever tado saw an open window. Earlier:   scale; the technical room moved to the bottom right. The header no longer shows the time range

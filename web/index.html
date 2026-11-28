@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <style>
   /* The page is exactly one screen high: header on top, the plots fill the rest. */
-  body { margin: 0; height: 100dvh; display: flex; flex-direction: column;
+  body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column;
          font: 15px/1.4 -apple-system, system-ui, sans-serif; background: #fcfcfb; color: #1a1a19; }
   header { flex: none; display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; padding: 8px 16px 6px; }
   h1 { font-size: 17px; margin: 0; }
@@ -35,7 +35,8 @@
     #status { order: 2; flex-basis: 100%; text-align: right; }
     #legend { order: 3; }
   }
-  #plots { flex: 1; min-height: 0; width: 100%; transition: opacity 0.15s; }
+  /* Four rows of panels: at least about 210 px each, so a short screen scrolls instead of squashing them. */
+  #plots { flex: 1; min-height: 860px; width: 100%; transition: opacity 0.15s; }
 </style>
 </head>
 <body>
@@ -317,11 +318,13 @@ function showVersion(v) {
 
 function render() {
   if (!data) return;
-  const { hours, start, end, zones, evohome, outdoor, knmi, energy, prior, power, tech, noise, fc, bnb, tado, gas } = data;
+  const { hours, start, end, zones, evohome, outdoor, knmi, energy, prior, power, tech, noise, fc, bnb, tado, gas,
+          gasEnergy, gasPrior } = data;
   const ahead = projection(energy, fc);
   const cumulative = hpMode === "kwh";
   const note = (d, what) => (d.time.length ? "" : ` · <i>${missing(d, what)}</i>`);   // empty panel: say why
   const daily = dailyEnergy(energy), before = dailyEnergy(prior);
+  const gasDaily = dailyEnergy(gasEnergy), gasBefore = dailyEnergy(gasPrior);
   const noiseLine = smooth(noise.time, noise.mean, TECH_SMOOTH_HOURS);
 
   // Legend as page text, set first so the header has its final height before Plotly measures the space.
@@ -333,26 +336,31 @@ function render() {
   const outdoorKeys = [legendKey("street", "street", `<b class="dot"></b>`)];
   if (knmi.time.length) outdoorKeys.push(legendKey("knmi", "KNMI Rotterdam", `<i style="border-color:${KNMI}"></i>`));
   legend.push(legendKey("setpoint", "setpoint", `<i class="dotted"></i>`), group("Outdoor:", outdoorKeys));
-  if (cumulative && prior.time.length)
-    legend.push(group("Heat pump:", [legendKey("prior", "a day earlier", `<i style="border-color:${PRIOR}"></i>`)]));
+  if (cumulative && (prior.time.length || gasPrior.time.length))
+    legend.push(group("Heat pump, gas:", [legendKey("prior", "a day earlier", `<i style="border-color:${PRIOR}"></i>`)]));
   if (fc.time.length) legend.push(legendKey("forecast", "forecast", `<i class="dashed"></i>`));
   document.getElementById("legend").innerHTML = legend.join("");
 
   // Panel 0: downstairs rooms together; 1: living room upstairs; 2: outdoor; 3: heat pump circuit;
-  // 4: technical room; 5: the BnB above, on its own scale. The technical room's noise sits on the base
-  // axis y5 (right) and its temperature on y7, which overlays y5 (left): Plotly draws an overlaying axis
-  // on top, so the line stays above the shaded noise.
+  // 4: technical room, full width; 5: the BnB above, on its own scale; 6: the BnB's gas, like the heat
+  // pump. The technical room's noise sits on the base axis y5 (right) and its temperature on y8, which
+  // overlays y5 (left): Plotly draws an overlaying axis on top, so the line stays above the shaded noise.
   const traces = [];
   for (const name of rooms) {
     traces.push(...roomTraces(name, zones.get(name), UPSTAIRS.has(name) ? 1 : 0));
     if (fc.rooms?.[name]) traces.push(...roomForecastTraces(name, fc.rooms[name], UPSTAIRS.has(name) ? 1 : 0));
   }
   for (const [name, z] of bnb) traces.push(...bnbTraces(name, z, 5), ...tadoExtras(name, tado, 5, end));
-  // The BnB's gas, kW per hour, shaded on its own axis (y8, right): its boiler's heat input.
-  if (gas.time.length)
-    traces.push({ x: gas.time, y: gas.kw, name: "BnB gas", xaxis: "x6", yaxis: "y8", visible: shown("BnB"),
-                  line: { color: ROOM_COLOR.BnB, width: 1, shape: "hv" }, fill: "tozeroy", fillcolor: "rgba(138,109,0,0.15)",
-                  hovertemplate: "BnB gas: %{y:.2f} kW in this hour<extra></extra>" });
+  // The BnB's gas (its boiler: heating and hot water), as the heat pump: kWh since midnight with the day
+  // before in pink, or kW per hour.
+  const gasFill = { fill: "tozeroy", fillcolor: "rgba(138,109,0,0.15)", xaxis: "x7", yaxis: "y7" };
+  traces.push(...(cumulative ? [
+    { x: gasBefore.x, y: gasBefore.y, name: "BnB gas, 1 day earlier", xaxis: "x7", yaxis: "y7", visible: shown("prior"),
+      line: { color: PRIOR, width: 2 }, hovertemplate: "1 day earlier: %{y:.1f} kWh<extra></extra>" },
+    { ...gasFill, x: gasDaily.x, y: gasDaily.y, name: "BnB gas", line: { color: ROOM_COLOR.BnB, width: 1.5 },
+      hovertemplate: "BnB gas since midnight: %{y:.1f} kWh<extra></extra>" }] : [
+    { ...gasFill, x: gas.time, y: gas.kw, name: "BnB gas", line: { color: ROOM_COLOR.BnB, width: 1, shape: "hv" },
+      hovertemplate: "BnB gas: %{y:.2f} kW in this hour<extra></extra>" }]));
   traces.push(
     { ...smooth(outdoor.time, outdoor.temp_c), name: "Street, smoothed", xaxis: "x3", yaxis: "y3",
       visible: shown("street"), line: { color: LIGHT, width: 2 }, hoverinfo: "skip" },
@@ -380,15 +388,15 @@ function render() {
     { ...noiseLine, name: "Noise", xaxis: "x5", yaxis: "y5",
       fill: "tozeroy", fillcolor: "rgba(91,90,86,0.15)", line: { color: LIGHT, width: 1 },
       hovertemplate: "Noise: %{y:.0f} raw (0-4095)<extra></extra>" },
-    { ...smooth(tech.time, tech.temp_c, TECH_SMOOTH_HOURS), name: "Technical room", xaxis: "x5", yaxis: "y7",
+    { ...smooth(tech.time, tech.temp_c, TECH_SMOOTH_HOURS), name: "Technical room", xaxis: "x5", yaxis: "y8",
       line: { color: NEUTRAL, width: 2 }, hovertemplate: "Technical room: %{y:.1f} °C<extra></extra>" });
 
-  // Three rows: rooms, then outdoor and heat pump, then the BnB and the technical room.
+  // Four rows: rooms; outdoor and heat pump; the BnB's temperature and gas; the technical room, full width.
   const width = document.getElementById("plots").clientWidth - 72;
-  const COLS = [[0, 0.45], [0.55, 1]], GAP = 0.1, H = (1 - 2 * GAP) / 3;
+  const COLS = [[0, 0.45], [0.55, 1]], ROWS = 4, GAP = 0.08, H = (1 - (ROWS - 1) * GAP) / ROWS;
   const row = r => [1 - (r + 1) * H - r * GAP, 1 - r * H - r * GAP];
-  const panels = [[COLS[0], row(0)], [COLS[1], row(0)], [COLS[0], row(1)], [COLS[1], row(1)], [COLS[1], row(2)],
-                  [COLS[0], row(2)]];
+  const panels = [[COLS[0], row(0)], [COLS[1], row(0)], [COLS[0], row(1)], [COLS[1], row(1)], [[0, 1], row(3)],
+                  [COLS[0], row(2)], [COLS[1], row(2)]];
   const layout = {
     annotations: [panelTitle(0, "<b>Downstairs</b> °C" + note(evohome, "evohome")),
                   panelTitle(1, "<b>Living room</b> (upstairs) °C" + note(evohome, "evohome")),
@@ -396,7 +404,9 @@ function render() {
                   { ...panelTitle(3, (cumulative ? "<b>Heat pump L1</b> kWh/day ⇄" : "<b>Heat pump L1</b> kW ⇄") +
                                      note(cumulative ? energy : power, "meter")), captureevents: true },  // tap: switch
                   panelTitle(4, "<b>Technical room</b> °C" + note(tech, "temperature")),   // noise: shaded, right axis
-                  panelTitle(5, "<b>BnB</b> (above) °C" + (gas.time.length ? " · gas kW" : "") + note(tado, "tado"))],
+                  panelTitle(5, "<b>BnB</b> (above) °C" + note(tado, "tado")),
+                  { ...panelTitle(6, (cumulative ? "<b>BnB gas</b> kWh/day ⇄" : "<b>BnB gas</b> kW ⇄") +
+                                     note(cumulative ? gasEnergy : gas, "gas")), captureevents: true }],   // tap: switch
     margin: { t: 24, r: 36, b: 28, l: 36 }, showlegend: false,
     hovermode: "x unified", paper_bgcolor: "#fcfcfb", plot_bgcolor: "#fcfcfb",
     uirevision: view,                              // a zoom survives only the 5-min auto-refresh
@@ -417,6 +427,13 @@ function render() {
     for (const [t, kwh] of daily.totals)
       layout.annotations.push({ x: t, y: kwh, xref: "x4", yref: "y4", text: kwh.toFixed(1), showarrow: false,
                                 xanchor: "right", yanchor: "bottom", font: { size: 11, color: "#3d3c39" } });
+  const gasPeak = Math.max(0, ...[gasDaily, gasBefore].flatMap(d => d.totals.map(([, kwh]) => kwh)));
+  Object.assign(layout.yaxis7, cumulative ? { autorange: false, range: [0, 1.15 * gasPeak || 1] }
+                                          : { autorange: true, rangemode: "tozero" });
+  if (cumulative && width * 0.45 / (hours / 24 + 1) >= 32)
+    for (const [t, kwh] of gasDaily.totals)
+      layout.annotations.push({ x: t, y: kwh, xref: "x7", yref: "y7", text: kwh.toFixed(1), showarrow: false,
+                                xanchor: "right", yanchor: "bottom", font: { size: 11, color: "#3d3c39" } });
   if (cumulative && shown("forecast") && width * 0.45 / (hours / 24 + 1) >= 32)   // a forecast total: "≈ 38"
     for (const [t, kwh] of ahead.totals)
       layout.annotations.push({ x: t, y: kwh, xref: "x4", yref: "y4", text: `≈ ${kwh.toFixed(0)}`, showarrow: false,
@@ -433,15 +450,11 @@ function render() {
   }
   const noiseRange = robustRange(noiseLine.y);
   Object.assign(layout.yaxis5, { side: "right", showgrid: false, zeroline: false, autorange: !noiseRange, range: noiseRange });
-  layout.yaxis7 = { overlaying: "y5", side: "left", anchor: "x5", autorange: true };
-  // Its labels sit inside the panel: outside, they would collide with the technical room's axis in the gap.
-  layout.yaxis8 = { overlaying: "y6", side: "right", anchor: "x6", showgrid: false, zeroline: false,
-                    autorange: true, rangemode: "tozero", ticklabelposition: "inside",
-                    tickfont: { size: 10, color: "#6b6a66" } };
+  layout.yaxis8 = { overlaying: "y5", side: "left", anchor: "x5", autorange: true };
   const plots = document.getElementById("plots");
   Plotly.react(plots, traces, layout, { responsive: true, displayModeBar: false });
   if (!plots.listening) {                        // once: Plotly gives the div .on() at its first plot
-    plots.on("plotly_clickannotation", e => e.index === 3 && toggleHeatPump());
+    plots.on("plotly_clickannotation", e => (e.index === 3 || e.index === 6) && toggleHeatPump());   // either title
     plots.listening = true;
   }
 }
@@ -451,7 +464,7 @@ async function load() {
   const status = document.getElementById("status");
   try {
     const none = { time: [], temp_c: [] };
-    const [zones, outdoor, energy, power, knmi, tech, noise, version, fc, tado, gas] = await Promise.all([
+    const [zones, outdoor, energy, power, knmi, tech, noise, version, fc, tado, gas, gasEnergy] = await Promise.all([
       optional("zones", span, { time: [], zone: [], temp_c: [], setpoint_c: [] }),
       optional("outdoor", span, none),
       optional("energy", span, { time: [], kwh: [] }),
@@ -463,14 +476,16 @@ async function load() {
       optional("forecast", 48, { time: [], temp_c: [], l1_kw: [] }),     // forecast_logger.py + balance.forecast
       optional("tado", span, { time: [], zone: [], temp_c: [], setpoint_c: [], window_open: [],
                                next_change_utc: [], next_setpoint_c: [] }),   // tado_logger.py
-      optional("bnb_gas", span, { time: [], kw: [] })]);                       // the home above's P1 meter
+      optional("bnb_gas", span, { time: [], kw: [] }),                         // the home above's P1 meter
+      optional("bnb_gas_energy", span, { time: [], kwh: [] })]);
     // The window: the last `hours`, and a quarter of that (at least 6 h) of forecast when there is one.
     const now = new Date(), start = now - hours * HOUR, ahead = fc.time.length ? Math.max(6, hours / 4) : 0;
     status.textContent = "";
     showVersion(version);                                    // before render: the header's final height
     const prior = hours <= 24 ? priorDay(energy, start) : { time: [], kwh: [] };
+    const gasPrior = hours <= 24 ? priorDay(gasEnergy, start) : { time: [], kwh: [] };
     data = { hours, start, end: now.getTime() + ahead * HOUR, zones: byZone(zones), evohome: zones, outdoor, knmi, energy,
-             prior, power, tech, noise, fc, bnb: byZone(tado), tado, gas };
+             prior, power, tech, noise, fc, bnb: byZone(tado), tado, gas, gasEnergy, gasPrior };
     render();
   } catch (e) {
     status.textContent = `Error: ${e.message}`;
