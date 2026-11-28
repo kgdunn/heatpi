@@ -4,7 +4,8 @@
 set -e
 cd "$(dirname "$0")"
 
-declare -A SERVICE=([p1_logger.py]=p1-logger [loudness_logger.py]=loudness-logger
+# A file can feed several services (the P1 logger runs once per meter); a service not installed is skipped.
+declare -A SERVICE=([p1_logger.py]="p1-logger p1-logger-bnb" [loudness_logger.py]=loudness-logger
                     [room_logger.py]=room-logger [evohome_logger.py]=evohome-logger
                     [dashboard.py]=dashboard
                     [balance.py]=dashboard [house.py]=dashboard [rooms.py]=dashboard)   # imported by the dashboard
@@ -17,8 +18,9 @@ if [ -z "$changed" ]; then echo "Already up to date."; exit 0; fi
 git log --oneline "$before..HEAD"
 declare -A seen                                  # a service is restarted once, however many of its files changed
 for file in $changed; do
-  service=${SERVICE[$file]}
-  if [ -n "$service" ] && [ -z "${seen[$service]}" ]; then
+  for service in ${SERVICE[$file]}; do
+    [ -z "${seen[$service]}" ] || continue
+    systemctl cat "$service" >/dev/null 2>&1 || continue
     seen[$service]=1
     if ! systemctl is-active --quiet "$service"; then
       echo "$service is not running, so not restarted: start it with  sudo systemctl start $service"
@@ -27,7 +29,7 @@ for file in $changed; do
     else                                         # e.g. the sudo password was not given: say so, loudly
       echo "!! $service was NOT restarted: run  sudo systemctl restart $service"
     fi
-  fi
+  done
   if [[ $file == *.service ]]; then
     echo "$file changed: sudo cp $file /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart ${file%.service}"
   fi

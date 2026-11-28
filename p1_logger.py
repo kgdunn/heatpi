@@ -2,8 +2,11 @@
 """Log HomeWizard P1 meter readings (local API v2) to SQLite.
 
 Usage:
-    python3 p1_logger.py token <ip>                 # then press the P1 meter's button
-    python3 p1_logger.py log <ip> [--every 10] [--db p1.sqlite]
+    python3 p1_logger.py token <ip> [--meter bnb]   # then press the P1 meter's button
+    python3 p1_logger.py log <ip> [--meter bnb] [--every 10] [--db p1.sqlite]
+
+--meter names a second meter (the home above has its own): its token goes to ~/.p1_token_<meter>
+and its rows to the table p1_<meter>. Without it: ~/.p1_token and the table p1, as always.
 
 Standard library only, so it runs on a stock Raspberry Pi OS.
 """
@@ -19,7 +22,14 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-TOKEN_FILE = Path.home() / ".p1_token"
+
+
+def names(meter):
+    """Token file and table for a meter: ("~/.p1_token", "p1") for ours, "_<meter>" added for another."""
+    if meter and not meter.isalnum():
+        sys.exit("--meter takes letters and digits only")    # it becomes part of a table name
+    suffix = f"_{meter}" if meter else ""
+    return Path.home() / f".p1_token{suffix}", f"p1{suffix}"
 
 # Fields from GET /api/measurement. All are optional: a single-phase house
 # has no L2/L3, so missing values are stored as NULL.
@@ -47,8 +57,9 @@ def request(ip, path, token=None, body=None):
         return json.load(resp)
 
 
-def get_token(ip):
+def get_token(ip, meter=""):
     """Ask for a token; the meter only grants one within 30 s of a button press."""
+    token_file, _ = names(meter)
     print("Press the button on the P1 meter now...")
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -59,9 +70,9 @@ def get_token(ip):
                 raise
             time.sleep(1)
             continue
-        TOKEN_FILE.write_text(token)
-        TOKEN_FILE.chmod(0o600)  # the token gives full access to the meter
-        print(f"Token saved to {TOKEN_FILE}")
+        token_file.write_text(token)
+        token_file.chmod(0o600)  # the token gives full access to the meter
+        print(f"Token saved to {token_file}")
         return
     sys.exit("No button press seen within 60 s, try again.")
 
@@ -78,17 +89,18 @@ def to_row(m):
     )
 
 
-def log(ip, db_path, every, flush_every=60):
+def log(ip, db_path, every, meter="", flush_every=60):
     """Poll every `every` seconds; write to disk once a minute to spare the SD card."""
-    token = TOKEN_FILE.read_text().strip()
+    token_file, table = names(meter)
+    token = token_file.read_text().strip()
     db = sqlite3.connect(db_path, timeout=30)  # wait up to 30 s for another writer (default: 5 s)
     db.execute("PRAGMA journal_mode=WAL")  # lets you read the file while it logs
     db.execute(
-        "CREATE TABLE IF NOT EXISTS p1 (ts_utc TEXT PRIMARY KEY, meter_ts TEXT, "
+        f"CREATE TABLE IF NOT EXISTS {table} (ts_utc TEXT PRIMARY KEY, meter_ts TEXT, "
         + ", ".join(f"{c} REAL" for c in COLUMNS)
         + ", gas_m3 REAL, gas_ts TEXT)"
     )
-    insert = f"INSERT OR IGNORE INTO p1 VALUES ({','.join('?' * (len(COLUMNS) + 4))})"
+    insert = f"INSERT OR IGNORE INTO {table} VALUES ({','.join('?' * (len(COLUMNS) + 4))})"
     buffer, last_flush = [], time.monotonic()
 
     def flush():
@@ -125,18 +137,21 @@ def log(ip, db_path, every, flush_every=60):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("token", help="get an API token").add_argument("ip")
+    t = sub.add_parser("token", help="get an API token")
+    t.add_argument("ip")
     p = sub.add_parser("log", help="log measurements to SQLite")
     p.add_argument("ip")
+    for command in (t, p):
+        command.add_argument("--meter", default="", help="a second meter's name, e.g. bnb (default: ours)")
     p.add_argument("--every", type=float, default=10, help="seconds between reads")
     p.add_argument("--db", default="p1.sqlite", help="SQLite file")
     args = parser.parse_args()
 
     if args.cmd == "token":
-        get_token(args.ip)
+        get_token(args.ip, args.meter)
     else:
         try:
-            log(args.ip, args.db, args.every)
+            log(args.ip, args.db, args.every, args.meter)
         except KeyboardInterrupt:
             print("\nStopped.")
 
