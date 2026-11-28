@@ -102,6 +102,9 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   fresh) but the dashboard process still ran code from before the `tado` query, because a restart
   in `update.sh` had not happened. The header now says "Server needs a restart" when the server's
   own files changed since it started, and `update.sh` says loudly when a restart fails.
+- **Schedules page** (28 Nov): one page for every room's weekly schedule: our four evohome zones,
+  then the BnB above from its tado (its newest successful daily read; a block with heating off
+  reads "off").
 - **BnB panel** (28 Nov): the home above's tado temperature and setpoint, bottom left on its own
   scale, with the setpoint ahead until and after tado's next scheduled change (dotted) and a blue
   mark wherever tado saw an open window. Earlier:   scale; the technical room moved to the bottom right. The header no longer shows the time range
@@ -505,6 +508,10 @@ a moment. Always ask for hours 01 to 24.
 
 ## Open items
 
+- Later, not yet (Kevin, 28 Nov): heat the home above from its booking calendar: a low setpoint
+  (13-15 °C) after check-out, and a warm-up timed from its measured rate to reach 20 °C at check-in,
+  with the frost rule's rules for writers. The data for it is being collected: `tado` (every 20
+  minutes, with tado's whole answer), `tado_schedule` (daily) and `bookings` (every 6 hours).
 - Heat balance: add the `knmi_hourly.py` cron line (README), and log the Vaillant "this month"
   counters about once a week.
 - The ground under the basement is a constant 11 °C in `house.py`. `knmi_live.soil_c` (soil at 1 m,
