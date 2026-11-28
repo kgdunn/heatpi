@@ -436,6 +436,12 @@ read within about 0.3 K of the room.
   about 0.7 K. With the room near 18 °C it fits the insulated case, but the gap is near the
   thermometer's error, and the air under a ceiling is warmer than at the thermostat. A reference
   makes it decisive: the top of an inner wall, next to the ceiling, at the same moment.
+- **Front wall of the bedroom (basement), infrared 28 Nov about 15:15:** 17 °C at the top (below the
+  window, about street level), 19 °C at the bottom, the room about 18 °C. The top, with outdoor air
+  behind it (about 2 °C), loses about 7.7 x 1 K = 8 W/m²: U about 0.5, more than the documented 0.28
+  but far from bare brick. The bottom is warmer than the room: the floor heating warms the foot of
+  the wall (heat that leaves through the wall's base), and the soil behind the lowest 0.7 m is
+  warmer than the air. On average the wall sits near the room's temperature, so `house.py` keeps 0.28.
 - To tell missing insulation from bridging: a line of readings every 15 cm across 1.2 m at
   shoulder height. Cold stripes about 60 cm apart are studs (insulation there, but bridged); an
   even 2 K under the room is no insulation.
