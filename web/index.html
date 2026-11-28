@@ -200,6 +200,18 @@ function roomForecastTraces(name, f, panel) {
                                   "<extra></extra>" }];
 }
 
+// The BnB from its tado: readings every 20 minutes to 0.01 °C scatter around the trend, so a smoothed
+// line (the outdoor smoother) carries it and the readings stay as faint dots; the setpoint is a dotted step.
+function bnbTraces(name, z, panel) {
+  const color = ROOM_COLOR[name] ?? NEUTRAL, ax = { xaxis: "x" + axis(panel), yaxis: "y" + axis(panel) };
+  return [{ ...ax, ...smooth(z.time, z.temp), name: `${name}, smoothed`, visible: shown(name),
+            line: { color, width: 2 }, hoverinfo: "skip" },
+          { ...ax, x: z.time, y: z.temp, customdata: z.setpoint, name, mode: "markers", visible: shown(name),
+            marker: { color, size: 4, opacity: 0.45 }, hovertemplate: `${name}: %{y:.2f} °C [%{customdata:.1f}]<extra></extra>` },
+          { ...ax, x: z.time, y: z.setpoint, name: `${name} setpoint`, mode: "lines", hoverinfo: "skip",
+            visible: shown(name) && shown("setpoint"), line: { color, width: 1.5, shape: "hv", dash: "dot" } }];
+}
+
 // The BnB from its tado: the setpoint ahead (the one in force until tado's next scheduled change, then
 // that one), dotted, and a mark on the temperature wherever tado saw an open window.
 function tadoExtras(name, t, panel, end) {
@@ -335,7 +347,7 @@ function render() {
     traces.push(...roomTraces(name, zones.get(name), UPSTAIRS.has(name) ? 1 : 0));
     if (fc.rooms?.[name]) traces.push(...roomForecastTraces(name, fc.rooms[name], UPSTAIRS.has(name) ? 1 : 0));
   }
-  for (const [name, z] of bnb) traces.push(...roomTraces(name, z, 5), ...tadoExtras(name, tado, 5, end));
+  for (const [name, z] of bnb) traces.push(...bnbTraces(name, z, 5), ...tadoExtras(name, tado, 5, end));
   traces.push(
     { ...smooth(outdoor.time, outdoor.temp_c), name: "Street, smoothed", xaxis: "x3", yaxis: "y3",
       visible: shown("street"), line: { color: LIGHT, width: 2 }, hoverinfo: "skip" },
@@ -408,6 +420,12 @@ function render() {
   const nowX = toLocal(Date.now());
   layout.shapes = panels.map((_, i) => ({ type: "line", xref: "x" + axis(i), yref: `y${axis(i)} domain`, x0: nowX, x1: nowX,
                                           y0: 0, y1: 1, layer: "below", line: { color: LIGHT, width: 1 } }));
+  // The BnB's scale spans at least 2 K, so tado's 0.01 °C jitter around a steady room doesn't fill the panel.
+  const bnbY = traces.filter(t => t.yaxis === "y6").flatMap(t => t.y).filter(v => v != null);
+  if (bnbY.length) {
+    const mid = (Math.min(...bnbY) + Math.max(...bnbY)) / 2;
+    if (Math.max(...bnbY) - Math.min(...bnbY) < 2) Object.assign(layout.yaxis6, { autorange: false, range: [mid - 1, mid + 1] });
+  }
   const noiseRange = robustRange(noiseLine.y);
   Object.assign(layout.yaxis5, { side: "right", showgrid: false, zeroline: false, autorange: !noiseRange, range: noiseRange });
   layout.yaxis7 = { overlaying: "y5", side: "left", anchor: "x5", autorange: true };
