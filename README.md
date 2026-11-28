@@ -136,6 +136,18 @@ python3 bnb_calendar.py                                 # lists the coming booki
 (crontab -l; echo '40 */6 * * * cd ~/p1-logger && python3 bnb_calendar.py >> bnb.log 2>&1') | crontab -
 ```
 
+### The home above: its own P1 meter
+
+A second HomeWizard P1 on the home above's smart meter, on our Wi-Fi so the Pi can reach it, with
+a DHCP reservation like ours. Its token and table are its own (`~/.p1_token_bnb`, `p1_bnb`):
+
+```bash
+python3 p1_logger.py token <its IP> --meter bnb          # press that meter's button when asked
+python3 p1_logger.py log <its IP> --meter bnb --every 10  # quick test: Ctrl-C after ~70 s
+```
+
+Then it runs as the service `p1-logger-bnb` (its unit file follows once the IP is fixed).
+
 ### The home above: its tado X thermostat
 
 Without Auto-Assist tado allows 100 calls a day: one per run, every 30 minutes, is 48, plus one a day
