@@ -102,6 +102,11 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   fresh) but the dashboard process still ran code from before the `tado` query, because a restart
   in `update.sh` had not happened. The header now says "Server needs a restart" when the server's
   own files changed since it started, and `update.sh` says loudly when a restart fails.
+- **Latest data** (28 Nov): beside "Code update", the time of the newest reading on the page (with
+  the date when not today). A source past about three of its intervals shows in red with its age,
+  e.g. "late: tado 4 h" (P1 10 min, evohome 30, tado 75, BnB P1 30, room sensor 10, KNMI 60, street
+  240: its hourly means come 1-2 h late). A phone pauses a hidden tab's timers, so the page now
+  fetches at once when it comes back on screen with data older than a minute.
 - **Schedules page** (28 Nov): one page for every room's weekly schedule: our four evohome zones,
   then the BnB above from its tado (its newest successful daily read; a block with heating off
   reads "off").
