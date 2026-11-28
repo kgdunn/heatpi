@@ -353,6 +353,15 @@ rain) and the page `/balance.html`.
   2026 so far 1.95, 2025 2.12.
 - Log both counters at every curve change, then the change itself: each setting then has its own
   measured COP.
+- **Electricity price** (supplier's sheet of 25 Nov 2026, from 1 Jan 2027, with 21 % VAT and energy
+  tax): €0.370 per kWh, €0.366 at night. Night is only 1 % cheaper, and the fixed costs do not move
+  with use. So on this contract the controller's lever is COP, not the clock: heat when outdoors is
+  warmest and the flow can be coolest, and let the floors carry it. An hourly (dynamic) contract
+  would change that.
+- **The counter agrees with the meter:** the supplier's monthly kWh minus the Vaillant "Heating"
+  counter leaves 119 kWh for everything else in October 2026 and 118 a month over January-October.
+  Last winter (October 2025 to April 2026) the heat pump used about 4,000 kWh: about €1,500 at
+  €0.37. The curve change (21 % less electricity per kWh of heat) is worth about €300 a winter.
 - 22 Nov 12:57: curve 1.20 -> 1.00 (logged, with the counters just before). The target flow fell
   from 40 to 37 °C at about 8 °C outdoors. A cold week follows (nights to −2 °C): below about 1 °C
   outdoors both curves reach the 45 °C maximum, so the week tests whether 45 °C is enough in frost.
