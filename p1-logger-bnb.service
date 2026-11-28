@@ -1,0 +1,18 @@
+# Runs the P1 logger for the home above's meter (--meter bnb) at boot and restarts it if it crashes.
+#   sudo cp p1-logger-bnb.service /etc/systemd/system/
+#   sudo systemctl enable --now p1-logger-bnb
+#   journalctl -u p1-logger-bnb -f        # watch it
+[Unit]
+Description=HomeWizard P1 meter logger, the home above
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=kevindunn
+WorkingDirectory=/home/kevindunn/p1-logger
+ExecStart=/usr/bin/python3 p1_logger.py log 192.168.86.44 --meter bnb --every 10 --db p1.sqlite
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
