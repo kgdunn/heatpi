@@ -101,6 +101,28 @@ def bnb_gas(hours):
     return out
 
 
+def bnb_gas_energy(hours):
+    """The home above's gas in kWh of fuel since local midnight, every 10 minutes; back to 0 at 00:00,
+    like `energy` for the heat pump. Each day counts from the meter reading in force at its midnight;
+    summing starts at the midnight before the window, so the first, partly shown day is right too."""
+    start = datetime.now(timezone.utc) - timedelta(hours=hours)
+    midnight = start.astimezone(LOCAL).replace(hour=0, minute=0, second=0, microsecond=0)
+    with closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT substr(ts_utc, 1, 15), max(gas_m3) FROM p1_bnb WHERE ts_utc >= ? "
+                          "AND gas_m3 IS NOT NULL GROUP BY 1 ORDER BY 1",
+                          ((midnight - timedelta(hours=1)).astimezone(timezone.utc).isoformat(),)).fetchall()
+    out, day, base, last = {"time": [], "kwh": []}, None, None, None
+    for bucket, m3 in rows:
+        local = datetime.fromisoformat(bucket + "0:00+00:00").astimezone(LOCAL)     # the 10 minutes' start
+        if local.date() != day:
+            day, base = local.date(), last if last is not None else m3   # the reading in force at midnight
+        last = m3
+        if local >= start:
+            out["time"].append(local.strftime("%Y-%m-%d %H:%M:%S"))
+            out["kwh"].append(round((m3 - base) * GAS_KWH_PER_M3, 3))
+    return out
+
+
 DAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
 TADO_DAYS = {**{day: [i] for i, day in enumerate(DAYS)}, "MONDAY_TO_FRIDAY": [0, 1, 2, 3, 4],
              "MONDAY_TO_SUNDAY": list(range(7))}     # tado's day types: one day, weekdays, or every day
@@ -137,7 +159,7 @@ def schedule(hours):
 
 # Series built in Python rather than in one query.
 COMPUTED = {"energy": energy, "balance": lambda hours: balance.daily(DB, hours), "schedule": schedule,
-            "bnb_gas": bnb_gas,
+            "bnb_gas": bnb_gas, "bnb_gas_energy": bnb_gas_energy,
             "forecast": lambda hours: {**balance.forecast(DB), "rooms": rooms.forecast(DB)}}  # the coming 48 h
 
 
