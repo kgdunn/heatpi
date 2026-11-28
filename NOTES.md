@@ -459,6 +459,17 @@ read within about 0.3 K of the room.
   warms. So either the spot was above a pipe and the floor's mean is lower, or much of the loop's
   heat goes down and sideways (the slab, the soil, the foot of the walls: the front wall's foot read
   19 °C). Next: several spots across the floor, between pipe runs too, for its mean.
+  Eight spots: 21, 22, 23, 19, 22, 23, 22, 22 °C: mean 21.75 °C (SD 1.3 K, SE 0.45 K), 3.75 K above
+  the air. EN 1264's q = 8.92 x ΔT^1.1 gives 38 W/m², 1.26 kW over 33 m² (1.1-1.4 kW from the SE
+  alone). Against an estimated loss of about 0.5 kW, about 0.75 kW warms the room: it climbed about
+  0.3 K/h that morning, so the room's heat capacity is about 2.5 kWh/K (walls, furniture).
+  **The bedroom puzzle, answered:** the floor slab is a store. At 70 mm of screed (assumed) it holds
+  about 4.6 MJ/K, so 4 K above the room is about 5 kWh: enough to feed the room for about 10 hours
+  after its heating stops, which is why it hardly cools when the setpoint drops. And a 2-3 hour
+  window at 19 °C barely charges it, which is why it hardly warms on weekdays. A one-state room
+  model cannot see this: the bedroom needs a second state, the floor (heated by the loop while the
+  valve is open, giving heat to the air). The same holds for the living room's floor. That is the
+  next step for the room model and the MPC.
 - To tell missing insulation from bridging: a line of readings every 15 cm across 1.2 m at
   shoulder height. Cold stripes about 60 cm apart are studs (insulation there, but bridged); an
   even 2 K under the room is no insulation.
