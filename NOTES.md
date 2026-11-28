@@ -442,6 +442,17 @@ read within about 0.3 K of the room.
   but far from bare brick. The bottom is warmer than the room: the floor heating warms the foot of
   the wall (heat that leaves through the wall's base), and the soil behind the lowest 0.7 m is
   warmer than the air. On average the wall sits near the room's temperature, so `house.py` keeps 0.28.
+- **Technical room, infrared 28 Nov about 15:30** (its air about 19 °C after the hatch stood open;
+  outdoors about 2 °C): plywood on the front wall 18 °C, bare masonry on the front wall 13 °C, the
+  SE party wall 18 °C, the floor 13-18 °C, the buffer tank's jacket about 24 °C, the hot-water vat
+  23 °C. With about 7.7 W/m²K into a wall: plywood part U ~0.45, bare masonry U ~2.7 (`house.py`
+  takes half each: 1.6). The floor is partly uninsulated (U 1.5 guessed, 3.8 m² split out). The
+  SE party wall loses about 8 W/m²: the neighbour's side is about 15 °C.
+- **Tank losses:** a jacket 4-5 K above the air gives off about 8 W/m²K: the buffer tank (about
+  2.3 m², size guessed) about 90 W, the hot-water vat (about 2 m²) about 65 W, so roughly 0.15 kW
+  in all (±50 %), the heat that keeps the technical room warm. The vat's loss is electricity on L1:
+  about 1.5 kWh a day, 550 kWh a year (about €165 at €0.30). A lower vat temperature or an
+  insulating jacket cuts it. The buffer's loss mostly stays in the house (technical room, bedroom).
 - To tell missing insulation from bridging: a line of readings every 15 cm across 1.2 m at
   shoulder height. Cold stripes about 60 cm apart are studs (insulation there, but bridged); an
   even 2 K under the room is no insulation.
