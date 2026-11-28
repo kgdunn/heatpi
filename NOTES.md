@@ -599,6 +599,22 @@ a moment. Always ask for hours 01 to 24.
   (13-15 °C) after check-out, and a warm-up timed from its measured rate to reach 20 °C at check-in,
   with the frost rule's rules for writers. The data for it is being collected: `tado` (every 30
   minutes, with tado's whole answer), `tado_schedule` (daily) and `bookings` (every 6 hours).
+- **Warm-up of the home above, 28 Nov** (the first step test, for that planner). At 14:00 local the
+  tado left holiday mode: 13 -> 20 °C, demand from about 35 % to 100 %. At 100 % the boiler burnt
+  6.8 kW of gas (LHV), so 1 % of demand is about 68 W of gas. Outdoors 1-2 °C and our living room
+  18.8-19.0 °C hardly moved, so it is a clean step.
+  FOPDT: dead time under 15 min (30-minute samples), tau 1.9 h, gain 5.9 K per 100 % demand
+  (0.87 K/kW of gas), rms 0.11 K, but its residuals run in a pattern (-0.24, +0.15, -0.17 K) and it
+  levels off at 16.9 °C while the room still rose 0.4 K/h. Not usable for a warm-up time.
+  Two lags fit to 0.02 K: the air (tau 15-35 min, 2.4 K per 100 %) and the walls. Five hours do not
+  fix the walls' tau (5-40 h all fit within 0.03 K); the hours before the step do. 35 % held 13.0 °C
+  at 1 °C outdoors with our living room at 18.9 °C below: about 2.1 kW of heat (efficiency 0.9-0.95),
+  so about 200 W/K to outdoors plus 37 W/K through our ceiling, and flat out it would level off near
+  31 °C. That sets the walls' tau at about 34 h (7.9 kWh/K stored). Flat out from 13 °C: 18 °C after
+  8 h, 20 °C after about 14 h. Assumes demand % is the share of time at full gas; the night's hold
+  at 18 °C (gas against demand) checks it, and gives the loss in W/K directly.
+  The gas fell from 7.2 to 6.65 kW as the rooms warmed: the radiators limit the heat, not the boiler.
+  The boiler's flow went 70 -> 60 °C at 12:30 local; 70 °C gives roughly 25 % more for a warm-up.
 - Heat balance: add the `knmi_hourly.py` cron line (README), and log the Vaillant "this month"
   counters about once a week.
 - The ground under the basement is a constant 11 °C in `house.py`. `knmi_live.soil_c` (soil at 1 m,
