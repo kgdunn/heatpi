@@ -200,7 +200,7 @@ function roomForecastTraces(name, f, panel) {
                                   "<extra></extra>" }];
 }
 
-// The BnB from its tado: readings every 20 minutes to 0.01 °C scatter around the trend, so a smoothed
+// The BnB from its tado: readings every 30 minutes to 0.01 °C scatter around the trend, so a smoothed
 // line (the outdoor smoother) carries it and the readings stay as faint dots; the setpoint is a dotted step.
 function bnbTraces(name, z, panel) {
   const color = ROOM_COLOR[name] ?? NEUTRAL, ax = { xaxis: "x" + axis(panel), yaxis: "y" + axis(panel) };
