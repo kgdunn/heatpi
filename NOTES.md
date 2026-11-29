@@ -634,9 +634,10 @@ outdoors. Use this decay for the building's thermal mass in the hourly model.
    (bathroom or kitchen), with a thermometer, not infrared, on a cold day, with the time.
 8. Is there insulation between the living level's floor-heating pipes and the bedroom ceiling
    below them? (The technical room is 2.10 x 1.80 m: split out in `house.py`, 28 Nov.)
-9. Does the myVAILLANT app show the heat pump (an internet gateway, sensoNET or VR 921)? Then its
-   daily electricity and environmental yield can be read by a script, instead of the counters by
-   hand (question 3), and the eBUS adapter may not be needed for them.
+9. Does the myVAILLANT app show the heat pump (an internet gateway, sensoNET or VR 921)? If so,
+   `vaillant_logger.py` (29 Nov) reads its electricity, heat made and environmental yield per hour,
+   instead of the counters by hand (question 3); `--once` answers this question. If not, the eBUS
+   adapter is the other route.
 10. Which phase are the dishwasher and the washing machine on? Log the start of a run and look at
     the steps per phase 25 minutes later. (Oven, combi-oven, hob and Quooker are not on L1.)
 11. Heat pump (the plate says VWL 105, 10 kW): the buffer's litres, and whether a return
