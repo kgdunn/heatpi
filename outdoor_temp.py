@@ -10,6 +10,11 @@ a sensor starts publishing are picked up automatically.
   street_temp  (ts_utc, sensor, temp_c)            -> street_consensus.py
   street_air   (ts_utc, sensor, quantity, value)   e.g. pm25, pm25_kal
 
+Which sensors, and which one is ours, lives outside the repo: RIVM publishes every sensor's
+location, so the ids in this public repo would place the house. ~/.street_sensors (chmod 600), JSON:
+  {"sensors": {"<name>": <Samen Meten Thing id>, ...},   nearest first
+   "ours": "<name>", "wall_coupled": ["<name>", ...]}    left out of the consensus
+
 Usage:  python3 outdoor_temp.py [--db p1.sqlite]
 Hourly via cron (see README.md).
 """
@@ -20,21 +25,19 @@ import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 API = "https://api-samenmeten.rivm.nl/v1.0"
 START = "2025-09-01T00:00:00+00:00"  # first backfill: covers last heating season
 
-# Samen Meten "Thing" id of each sensor, nearest first.
-SENSORS = {
-    "de-4190": 11611,  # ours (data from Feb 2026)
-    "de-4084": 9416,
-    "de-4062": 9402,
-    "de-4071": 9466,
-    "de-1093": 9447,   # against a warm wall: stored, left out of the consensus
-    "de-4096": 9424,
-    "de-4064": 9403,   # against a warm wall: stored, left out of the consensus
-    "de-4051": 9401,
-}
+STREET = Path.home() / ".street_sensors"
+
+
+def street_config():
+    """The sensors from ~/.street_sensors (see the module docstring)."""
+    if not STREET.exists():
+        raise SystemExit(f"Put the street sensors in {STREET} (see python3 outdoor_temp.py --help)")
+    return json.loads(STREET.read_text())
 
 
 def get_json(url):
@@ -43,9 +46,9 @@ def get_json(url):
 
 
 def datastreams(thing):
-    """{quantity: datastream id}, e.g. {'temp': 53165, 'pm25': 53163, 'pm25_kal': 53164}.
+    """{quantity: datastream id}, e.g. {'temp': 101, 'pm25': 102, 'pm25_kal': 103}.
 
-    Datastream names look like 'OHN_de-4190-12-pm25_kal'; the quantity is the last part.
+    Datastream names look like 'OHN_de-1234-12-pm25_kal'; the quantity is the last part.
     """
     page = get_json(f"{API}/Things({thing})/Datastreams")
     return {ds["name"].rsplit("-", 1)[-1]: ds["@iot.id"] for ds in page["value"]}
@@ -95,7 +98,7 @@ def update(db):
                "(ts_utc TEXT, sensor TEXT, temp_c REAL, PRIMARY KEY (ts_utc, sensor))")
     db.execute("CREATE TABLE IF NOT EXISTS street_air "
                "(ts_utc TEXT, sensor TEXT, quantity TEXT, value REAL, PRIMARY KEY (ts_utc, sensor, quantity))")
-    for sensor, thing in SENSORS.items():
+    for sensor, thing in street_config()["sensors"].items():
         report = []
         try:
             for quantity, ds in datastreams(thing).items():

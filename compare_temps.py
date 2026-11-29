@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the street sensor (Ohnics OHN_de-4190) with KNMI Rotterdam, hour by hour.
+"""Compare our street sensor (Ohnics; named in ~/.street_sensors) with KNMI Rotterdam, hour by hour.
 
 Usage (Mac or Pi, needs internet):
     sudo apt install -y python3-pandas python3-matplotlib   # Pi; on a Mac: pip install pandas matplotlib
@@ -17,7 +17,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from outdoor_temp import SENSORS, datastreams, observations
+from outdoor_temp import datastreams, observations, street_config
 
 KNMI_URL = "https://www.daggegevens.knmi.nl/klimatologie/uurgegevens"
 SUNLIT = 10  # J/cm² of global radiation in the hour (~30 W/m²): "the sun is up"
@@ -40,7 +40,8 @@ def knmi_hourly(start, end, station=344):
 
 def street_hourly(start, end):
     """Hourly street-sensor temperature in UTC, from RIVM Samen Meten."""
-    temp_stream = datastreams(SENSORS["de-4190"])["temp"]
+    street = street_config()
+    temp_stream = datastreams(street["sensors"][street["ours"]])["temp"]
     rows = observations(temp_stream, f"{start:%Y-%m-%d}T00:00:00+00:00")
     s = pd.DataFrame(rows, columns=["ts", "street"])
     s.index = pd.to_datetime(s.pop("ts"), utc=True)

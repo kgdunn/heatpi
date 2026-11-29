@@ -56,7 +56,9 @@ sudo cp p1-logger.service /etc/systemd/system/
 sudo systemctl enable --now p1-logger
 systemctl status p1-logger --no-pager
 
-# 5. Street temperatures: the first run backfills from Sep 2025 (a few minutes)
+# 5. Street temperatures. The sensor list stays on the Pi, not in this public repo (format: see
+#    python3 outdoor_temp.py --help). The first run backfills from Sep 2025 (a few minutes).
+chmod 600 ~/.street_sensors
 python3 outdoor_temp.py && python3 street_consensus.py
 
 # 6. ...and every hour after that
@@ -215,8 +217,8 @@ for t in ('p1', 'street_temp', 'street_air', 'street_consensus', 'loudness', 'ro
 
 ## Notes
 
-- **Your sensor is de-4190.** de-1093 and de-4064 sit against warm walls: they are stored,
-  but left out of the consensus.
+- **Which sensor is ours**, and which sit against warm walls (stored, but left out of the
+  consensus), is in `~/.street_sensors` on the Pi: with RIVM's public map, the ids would place the house.
 - **`facade_excess`** in `street_consensus` is our sensor's reading minus the consensus.
   It is a free measure of sun on our facade, for the heat-loss model.
 - **The P1 meter's address is fixed** at 192.168.86.38 by a DHCP reservation.
