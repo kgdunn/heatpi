@@ -44,6 +44,8 @@ QUERIES = {
     "loudness": "SELECT ts_utc, mean FROM loudness WHERE ts_utc >= ? ORDER BY ts_utc",  # 1-min means
     "tado": "SELECT ts_utc, room AS zone, temp_c, setpoint_c, mode, window_open, next_change_utc, next_setpoint_c "
             "FROM tado WHERE ts_utc >= ? ORDER BY ts_utc",
+    # RIVM's calibrated PM2.5 of each street sensor (hourly means, as timely as the raw values)
+    "pm25": "SELECT ts_utc, sensor, value FROM street_air WHERE quantity = 'pm25_kal' AND ts_utc >= ? ORDER BY ts_utc",
 }
 
 
