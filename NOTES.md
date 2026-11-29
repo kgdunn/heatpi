@@ -677,6 +677,25 @@ a moment. Always ask for hours 01 to 24.
   at 18 °C (gas against demand) checks it, and gives the loss in W/K directly.
   The gas fell from 7.2 to 6.65 kW as the rooms warmed: the radiators limit the heat, not the boiler.
   The boiler's flow went 70 -> 60 °C at 12:30 local; 70 °C gives roughly 25 % more for a warm-up.
+- **The home above, refit 30 Nov with the gas meter** (28 Nov 13:00 to 29 Nov 23:00 UTC, 30-minute
+  slots: two warm-ups, a night hold at 18 °C, a day hold at 20 °C, a cool-down). Input: gas kW
+  from `p1_bnb`; the boiler is a combi, so slots above its heating maximum (6.7 kW) were hot water,
+  and the radiators waited (corrected at an assumed 24 kW for hot water); gas with no heating
+  demand is hot water too. Efficiency 0.9 assumed; 37 W/K through our ceiling held fixed.
+  - tado's demand % is not the share of time at full gas: the holds burnt 4.9 kW (night, 56 %
+    demand) and 4.7 kW (day, 61 %), 15-30 % more than demand x 6.8 kW. Use the meter.
+  - FOPDT (one store): dead time under 10 min, tau 13 h, gain 3.0 K per kW of gas, rms 0.36 K,
+    with patterned misfits (0.54 K on the first warm-up).
+  - Two stores (air with contents 1.9 kWh/K; walls 4.1 kWh/K): rms 0.15 K; time constants about
+    70 min and 24 h; dead time about 10 min (30-minute data cannot pin it). Loss about 235 W/K to
+    outdoors, 272 W/K with our ceiling: more than our whole house. The first estimate (about
+    200 W/K, from demand %) was too low, and with it the 31 °C "flat out" level: it is about 26 °C.
+  - What it means for guests, at 2 °C outside: holding 13 / 15 / 18 / 20 °C takes 2.6 / 3.2 / 4.1
+    / 4.7 kW of gas, about EUR 13 / 17 / 21 / 24 a day. At 20 °C that leaves only 1.4-2.0 kW of
+    the boiler's 6.1-6.7 kW for warming, so warm-ups are slow and depend on the burner's output:
+    13 -> 20 °C from an empty, cold flat 14-20 h; 18 -> 20 °C 4-6 h (29 Nov: 7.5 h, with showers).
+    Raising the flow back to 70 °C for warm-ups would shorten them most. The 12:30 UTC dip on
+    29 Nov (-0.4 K during heating) is unexplained: a window, most likely.
 - Heat balance: add the `knmi_hourly.py` cron line (README), and log the Vaillant "this month"
   counters about once a week.
 - The ground under the basement is a constant 11 °C in `house.py`. `knmi_live.soil_c` (soil at 1 m,
