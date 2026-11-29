@@ -91,18 +91,24 @@ every settings change are in the `events` table (`python3 note.py` lists them).
 
 ## Street sensors (checked 29 Nov 2026)
 
-- Each sensor publishes temperature and PM2.5 (raw and RIVM-calibrated) to Samen Meten; no air
-  pressure or humidity. `street_consensus.py` removes each sensor's night offset (learned in the
+- Samen Meten carries each sensor's temperature and PM2.5 (raw and RIVM-calibrated) only. The
+  sensors measure more: the Ohnics map shows humidity and air pressure for ours too. Here only the
+  temperature is used (and PM2.5 on the dashboard). `street_consensus.py` removes each sensor's night offset (learned in the
   dark), drops sunlit readings more than 1 K above the coolest quarter, and averages the rest. Not
   distance-weighted. de-1093 and de-4064 are left out.
 - Night offsets against the group median, 1-29 Nov (hourly, sun 6° or more below the horizon):
-  de-1093 +2.3 K and de-4064 +1.1 K (warm walls: why they are left out), ours (de-4190) -0.1 K.
+  de-1093 +2.3 K and de-4064 +1.1 K (warm walls: why they are left out), ours -0.1 K.
   Ours therefore picks up no warmth from the house at night.
 - Ours in the sun: up to +5.7 K above the consensus (mean of the sunny hours with the sun between
   165° and 180°). Fitting extra warmth = a x sun on a wall facing θ + b (balance.on_facade, Open-Meteo
   sunshine, 220 daylight hours) gives θ = 230° (SW), R² 0.55; 225-240° fit almost as well, while
   SSW (~200°) fits clearly worse (R² 0.3-0.4). That matches the back of the house (225°). A sensor
   that warms with a lag, or hourly values stamped at the hour's start, could move θ by about 10°.
+  This is the first orientation estimate: the session that built the consensus fitted none.
+- Privacy: RIVM publishes every sensor's location, and this public repo names which sensor is ours
+  (outdoor_temp.py, street_consensus.py, compare_temps.py, README, CLAUDE.md). Together they place
+  the garden. Kevin to decide whether the ID moves to a file on the Pi, like the tokens; git history
+  keeps the old mentions unless rewritten.
 
 ## Dashboard
 
