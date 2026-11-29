@@ -62,6 +62,8 @@ const ROOM_COLOR = { "Badkamer": "#2a78d6", "Bedroom": "#eb6834", "Logeer": "#1f
                      "BnB": "#8a6d00" };            // BnB: the home above, from its tado
 const UPSTAIRS = new Set(["Living Room"]);
 const NEUTRAL = "#5b5a56", LIGHT = "#a3a29d", PRIOR = "#f0a6c6";   // PRIOR: light pink, a day earlier
+const DAY_AHEAD = "#6a4ce2";                         // violet: each day's forecast, made at its midnight (euro view)
+const UNIT = { kwh: "kWh/day", eur: "€/day", kw: "kW" };
 const KNMI = "#6da7ec";                            // light blue: the official station, next to the grey street line
 const HOUR = 3600e3;
 let data = null;                                   // last fetch, reused when the screen rotates
@@ -85,18 +87,27 @@ function byZone(d) {
   return zones;
 }
 
-// Time axis: Plotly picks the tick spacing (so it keeps working when you zoom), at most as many
-// ticks as fit the panel; the label format follows the spacing. One-day view: hours only, never a
-// date. Longer views: "17 Nov, 04". Zoomed in to ticks under an hour apart: "07:30".
-function timeAxis(hours, panelPx) {
-  const oneDay = hours <= 24;
-  const stops = [{ dtickrange: [null, HOUR - 1], value: "%H:%M" },
-                 { dtickrange: [HOUR, oneDay ? null : 3 * HOUR], value: "%H" }];
-  if (!oneDay) stops.push({ dtickrange: [3 * HOUR + 1, null], value: "%d %b, %H" });
-  // Each tick gets room for its label: "07" needs about 30 px, "17 Nov, 04" about 90 px.
-  return { type: "date", tickangle: 0, tickformatstops: stops,
-           nticks: Math.max(3, Math.floor(panelPx / (oneDay ? 30 : 90))),
-           hoverformat: oneDay ? "%H:%M" : "%d %b %H:%M" };
+// Time axis: a tick every 15 or 30 minutes, 1, 2, 3, 6 or 12 hours, or 1, 2, 3 or 7 days, the finest
+// that fits the panel (about 56 px a tick). Midnight shows the date alone ("29 Nov"), other ticks the
+// hour ("12"), or "07:30" when under an hour apart. Made for the range in view, and again after a zoom
+// or a drag (plotly_relayout in render), so the ticks always fit what is shown.
+const TICK_STEPS = [15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080].map(minutes => minutes * 60e3);
+function timeAxis(hours, panelPx, range) {
+  const [a, b] = range.map(toTime), fit = Math.max(3, Math.floor(panelPx / 56));
+  const step = TICK_STEPS.find(s => (b - a) / s <= fit) ?? TICK_STEPS.at(-1), days = step / (24 * HOUR);
+  const tickvals = [], ticktext = [], d = new Date(a);
+  d.setHours(0, 0, 0, 0);                                     // from local midnight on or before the start
+  while (+d <= b) {
+    if (+d >= a) {
+      tickvals.push(toLocal(+d));
+      ticktext.push(d.getHours() || d.getMinutes() ? (step < HOUR ? `${two(d.getHours())}:${two(d.getMinutes())}` : two(d.getHours()))
+                                                   : `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`);
+    }
+    if (days >= 1) d.setDate(d.getDate() + days);             // whole days: midnight to midnight
+    else d.setTime(+d + step);
+  }
+  return { type: "date", tickangle: 0, tickmode: "array", tickvals, ticktext,
+           hoverformat: hours <= 24 ? "%H:%M" : "%d %b %H:%M" };
 }
 
 // Width of the outdoor smoother (Gaussian sigma): a reading 1 h away counts 41% as much as the one at
@@ -168,14 +179,19 @@ document.getElementById("legend").onclick = e => {
   render();
 };
 
-// Heat-pump panel: tap its title to switch between kWh per day ("kwh") and power in kW ("kw").
-// Remembered on this device, like the hidden lines.
+// Heat-pump and gas panels: tap a title to go round three views: kWh since midnight ("kwh"), the same
+// in euros ("eur"), and power in kW ("kw"). Remembered on this device, like the hidden lines.
+const HP_MODES = ["kwh", "eur", "kw"];
 let hpMode = (() => { try { return localStorage.getItem("hpMode") ?? "kwh"; } catch { return "kwh"; } })();
 function toggleHeatPump() {
-  hpMode = hpMode === "kwh" ? "kw" : "kwh";
+  hpMode = HP_MODES[(HP_MODES.indexOf(hpMode) + 1) % HP_MODES.length];
   try { localStorage.setItem("hpMode", hpMode); } catch {}
-  render();
+  hpMode === "eur" && !data?.dayAhead ? load() : render();     // the euro view needs each day's forecast
 }
+
+// A cumulative series in euros: every value times the price (null stays a gap). No price: nothing.
+const inEuros = (d, price) => price == null ? { x: [], y: [], totals: [] } :
+  { x: d.x, y: d.y.map(v => v == null ? null : v * price), totals: d.totals.map(([t, v]) => [t, v * price]) };
 
 // One room: its temperature (hover shows "Bedroom: 18.5 °C [19.0]", setpoint in brackets) and a
 // dotted setpoint line that stays out of the hover box.
@@ -338,12 +354,20 @@ function showFresh(d) {
 function render() {
   if (!data) return;
   const { hours, start, end, zones, evohome, outdoor, knmi, energy, prior, power, tech, noise, fc, bnb, tado, gas,
-          gasEnergy, gasPrior, pm25 } = data;
-  const ahead = projection(energy, fc);
-  const cumulative = hpMode === "kwh";
+          gasEnergy, gasPrior, pm25, prices, dayAhead } = data;
+  const euro = hpMode === "eur", cumulative = hpMode !== "kw";
+  const elec = prices.electricity_eur_per_kwh, gasPrice = prices.gas_eur_per_m3 == null ? null
+    : prices.gas_eur_per_m3 / prices.gas_kwh_per_m3;          // € per kWh of gas
+  const asShown = (d, price) => euro ? inEuros(d, price) : d;  // kWh, or the same in euros
+  const amount = v => euro ? `€${v.toFixed(2)}` : v.toFixed(1);
   const note = (d, what) => (d.time.length ? "" : ` · <i>${missing(d, what)}</i>`);   // empty panel: say why
-  const daily = dailyEnergy(energy), before = dailyEnergy(prior);
-  const gasDaily = dailyEnergy(gasEnergy), gasBefore = dailyEnergy(gasPrior);
+  // The euro view sets each day against the forecast made at its midnight (how well the model did), not
+  // against the day before.
+  const ahead = asShown(projection(energy, fc), elec);
+  const daily = asShown(dailyEnergy(energy), elec), before = euro ? asShown(dailyEnergy(dayAhead ?? { time: [], kwh: [] }), elec)
+                                                                    : dailyEnergy(prior);
+  const gasDaily = asShown(dailyEnergy(gasEnergy), gasPrice), gasBefore = euro ? { x: [], y: [], totals: [] }   // no gas forecast yet
+                                                                                : dailyEnergy(gasPrior);
   const noiseLine = smooth(noise.time, noise.mean, TECH_SMOOTH_HOURS);
 
   // Legend as page text, set first so the header has its final height before Plotly measures the space.
@@ -355,7 +379,9 @@ function render() {
   const outdoorKeys = [legendKey("street", "street", `<b class="dot"></b>`)];
   if (knmi.time.length) outdoorKeys.push(legendKey("knmi", "KNMI Rotterdam", `<i style="border-color:${KNMI}"></i>`));
   legend.push(legendKey("setpoint", "setpoint", `<i class="dotted"></i>`), group("Outdoor:", outdoorKeys));
-  if (cumulative && (prior.time.length || gasPrior.time.length))
+  if (euro && dayAhead?.time.length)
+    legend.push(group("Heat pump:", [legendKey("dayahead", "forecast at 00:00", `<i class="dashed" style="border-color:${DAY_AHEAD}"></i>`)]));
+  else if (hpMode === "kwh" && (prior.time.length || gasPrior.time.length))
     legend.push(group("Heat pump, gas:", [legendKey("prior", "a day earlier", `<i style="border-color:${PRIOR}"></i>`)]));
   if (fc.time.length) legend.push(legendKey("forecast", "forecast", `<i class="dashed"></i>`));
   document.getElementById("legend").innerHTML = legend.join("");
@@ -378,7 +404,7 @@ function render() {
     { x: gasBefore.x, y: gasBefore.y, name: "BnB gas, 1 day earlier", xaxis: "x7", yaxis: "y7", visible: shown("prior"),
       line: { color: PRIOR, width: 2 }, hovertemplate: "1 day earlier: %{y:.1f} kWh<extra></extra>" },
     { ...gasFill, x: gasDaily.x, y: gasDaily.y, name: "BnB gas", line: { color: ROOM_COLOR.BnB, width: 1.5 },
-      hovertemplate: "BnB gas since midnight: %{y:.1f} kWh<extra></extra>" }] : [
+      hovertemplate: euro ? "BnB gas since midnight: €%{y:.2f}<extra></extra>" : "BnB gas since midnight: %{y:.1f} kWh<extra></extra>" }] : [
     { ...gasFill, x: gas.time, y: gas.kw, name: "BnB gas", line: { color: ROOM_COLOR.BnB, width: 1, shape: "hv" },
       hovertemplate: "BnB gas: %{y:.2f} kW in this hour<extra></extra>" }]));
   traces.push(
@@ -393,13 +419,16 @@ function render() {
     { x: fc.time, y: fc.temp_c, name: "Forecast", xaxis: "x3", yaxis: "y3", visible: shown("forecast"),
       line: { color: KNMI, width: 2, dash: "dash" }, hovertemplate: "Forecast: %{y:.1f} °C<extra></extra>" },
     ...(cumulative ? [
-      { x: before.x, y: before.y, name: "1 day earlier", xaxis: "x4", yaxis: "y4",   // empty unless 24 h view
-        visible: shown("prior"), line: { color: PRIOR, width: 2 }, hovertemplate: "1 day earlier: %{y:.1f} kWh<extra></extra>" },
+      euro ? { x: before.x, y: before.y, name: "Forecast at 00:00", xaxis: "x4", yaxis: "y4", visible: shown("dayahead"),
+               line: { color: DAY_AHEAD, width: 2, dash: "dash" }, hovertemplate: "Forecast made at 00:00: €%{y:.2f}<extra></extra>" }
+           : { x: before.x, y: before.y, name: "1 day earlier", xaxis: "x4", yaxis: "y4",   // empty unless 24 h view
+               visible: shown("prior"), line: { color: PRIOR, width: 2 }, hovertemplate: "1 day earlier: %{y:.1f} kWh<extra></extra>" },
       { x: daily.x, y: daily.y, name: "L1", xaxis: "x4", yaxis: "y4",
         fill: "tozeroy", fillcolor: "rgba(91,90,86,0.18)", line: { color: NEUTRAL, width: 1.5 },
-        hovertemplate: "L1 since midnight: %{y:.1f} kWh<extra></extra>" },
+        hovertemplate: euro ? "L1 since midnight: €%{y:.2f}<extra></extra>" : "L1 since midnight: %{y:.1f} kWh<extra></extra>" },
       { x: ahead.x, y: ahead.y, name: "Forecast", xaxis: "x4", yaxis: "y4", visible: shown("forecast"),
-        line: { color: NEUTRAL, width: 1.5, dash: "dash" }, hovertemplate: "Forecast since midnight: %{y:.1f} kWh<extra></extra>" }] : [
+        line: { color: NEUTRAL, width: 1.5, dash: "dash" },
+        hovertemplate: euro ? "Forecast since midnight: €%{y:.2f}<extra></extra>" : "Forecast since midnight: %{y:.1f} kWh<extra></extra>" }] : [
       { x: power.time, y: power.l1_w.map(w => w / 1000), name: "L1", xaxis: "x4", yaxis: "y4",
         fill: "tozeroy", fillcolor: "rgba(91,90,86,0.18)", line: { color: NEUTRAL, width: 1 },
         hovertemplate: "L1: %{y:.2f} kW<extra></extra>" },
@@ -435,12 +464,12 @@ function render() {
     annotations: [panelTitle(0, "<b>Downstairs</b> °C" + note(evohome, "evohome")),
                   panelTitle(1, "<b>Living room</b> (upstairs) °C" + note(evohome, "evohome")),
                   panelTitle(2, "<b>Outdoor</b> °C" + note(outdoor, "street")),
-                  { ...panelTitle(3, (cumulative ? "<b>Heat pump L1</b> kWh/day ⇄" : "<b>Heat pump L1</b> kW ⇄") +
+                  { ...panelTitle(3, `<b>Heat pump L1</b> ${UNIT[hpMode]} ⇄` +
                                      note(cumulative ? energy : power, "meter")), captureevents: true },  // tap: switch
                   panelTitle(4, "<b>Technical room</b> °C" + note(tech, "temperature")),   // noise: shaded, right axis
                   panelTitle(5, "<b>BnB</b> (above) °C" + note(tado, "tado")),
-                  { ...panelTitle(6, (cumulative ? "<b>BnB gas</b> kWh/day ⇄" : "<b>BnB gas</b> kW ⇄") +
-                                     note(cumulative ? gasEnergy : gas, "gas")), captureevents: true },   // tap: switch
+                  { ...panelTitle(6, `<b>BnB gas</b> ${UNIT[hpMode]} ⇄` + (euro && gasPrice == null ? " · <i>no price</i>"
+                                     : note(cumulative ? gasEnergy : gas, "gas"))), captureevents: true },   // tap: switch
                   panelTitle(7, "<b>Outdoor air</b> PM2.5 µg/m³" + note(pm25, "PM2.5"))],
     margin: { t: 24, r: 36, b: 28, l: 36 }, showlegend: false,
     hovermode: "x unified", paper_bgcolor: "#fcfcfb", plot_bgcolor: "#fcfcfb",
@@ -448,7 +477,7 @@ function render() {
   };
   const range = xWindow(start, end);
   panels.forEach(([xDomain, yDomain], i) => {
-    layout["xaxis" + axis(i)] = { ...timeAxis(hours, width * (xDomain[1] - xDomain[0])), domain: xDomain,
+    layout["xaxis" + axis(i)] = { ...timeAxis(hours, width * (xDomain[1] - xDomain[0]), range), domain: xDomain,
                                   anchor: "y" + axis(i), matches: i ? "x" : undefined, ...(i ? {} : { range }) };
     // autorange said out loud: with a range on the shared time axis, Plotly otherwise leaves it off.
     layout["yaxis" + axis(i)] = { domain: yDomain, anchor: "x" + axis(i), autorange: true };
@@ -460,18 +489,18 @@ function render() {
   // Each day's total at the end of its line, when the panel has room (about 32 px per day in view).
   if (cumulative && width * 0.45 / (hours / 24 + 1) >= 32)
     for (const [t, kwh] of daily.totals)
-      layout.annotations.push({ x: t, y: kwh, xref: "x4", yref: "y4", text: kwh.toFixed(1), showarrow: false,
+      layout.annotations.push({ x: t, y: kwh, xref: "x4", yref: "y4", text: amount(kwh), showarrow: false,
                                 xanchor: "right", yanchor: "bottom", font: { size: 11, color: "#3d3c39" } });
   const gasPeak = Math.max(0, ...[gasDaily, gasBefore].flatMap(d => d.totals.map(([, kwh]) => kwh)));
   Object.assign(layout.yaxis7, cumulative ? { autorange: false, range: [0, 1.15 * gasPeak || 1] }
                                           : { autorange: true, rangemode: "tozero" });
   if (cumulative && width * 0.45 / (hours / 24 + 1) >= 32)
     for (const [t, kwh] of gasDaily.totals)
-      layout.annotations.push({ x: t, y: kwh, xref: "x7", yref: "y7", text: kwh.toFixed(1), showarrow: false,
+      layout.annotations.push({ x: t, y: kwh, xref: "x7", yref: "y7", text: amount(kwh), showarrow: false,
                                 xanchor: "right", yanchor: "bottom", font: { size: 11, color: "#3d3c39" } });
   if (cumulative && shown("forecast") && width * 0.45 / (hours / 24 + 1) >= 32)   // a forecast total: "≈ 38"
     for (const [t, kwh] of ahead.totals)
-      layout.annotations.push({ x: t, y: kwh, xref: "x4", yref: "y4", text: `≈ ${kwh.toFixed(0)}`, showarrow: false,
+      layout.annotations.push({ x: t, y: kwh, xref: "x4", yref: "y4", text: `≈ ${euro ? `€${kwh.toFixed(2)}` : kwh.toFixed(0)}`, showarrow: false,
                                 xanchor: "center", yanchor: "bottom", font: { size: 11, color: "#6b6a66" } });
   // A thin line at now in every panel: measured to its left, forecast to its right.
   const nowX = toLocal(Date.now());
@@ -497,6 +526,8 @@ function render() {
   Plotly.react(plots, traces, layout, { responsive: true, displayModeBar: false });
   if (!plots.listening) {                        // once: Plotly gives the div .on() at its first plot
     plots.on("plotly_clickannotation", e => (e.index === 3 || e.index === 6) && toggleHeatPump());   // either title
+    // A zoom or a drag: draw again, so the ticks are made for the new range (xWindow keeps it).
+    plots.on("plotly_relayout", e => Object.keys(e).some(k => /^xaxis\d*\.(range|autorange)/.test(k)) && setTimeout(render));
     plots.listening = true;
   }
 }
@@ -506,7 +537,7 @@ async function load() {
   const status = document.getElementById("status");
   try {
     const none = { time: [], temp_c: [] };
-    const [zones, outdoor, energy, power, knmi, tech, noise, version, fc, tado, gas, gasEnergy, pm25] = await Promise.all([
+    const [zones, outdoor, energy, power, knmi, tech, noise, version, fc, tado, gas, gasEnergy, pm25, prices, dayAhead] = await Promise.all([
       optional("zones", span, { time: [], zone: [], temp_c: [], setpoint_c: [] }),
       optional("outdoor", span, none),
       optional("energy", span, { time: [], kwh: [] }),
@@ -520,7 +551,9 @@ async function load() {
                                next_change_utc: [], next_setpoint_c: [] }),   // tado_logger.py
       optional("bnb_gas", span, { time: [], kw: [] }),                         // the home above's P1 meter
       optional("bnb_gas_energy", span, { time: [], kwh: [] }),
-      optional("pm25", span, { time: [], sensor: [], value: [] })]);                 // outdoor_temp.py
+      optional("pm25", span, { time: [], sensor: [], value: [] }),                 // outdoor_temp.py
+      optional("prices", span, { electricity_eur_per_kwh: null, gas_eur_per_m3: null }),   // house.PRICES
+      hpMode === "eur" ? optional("day_ahead", span, { time: [], kwh: [] }) : null]);     // only for the euro view
     // The window: the last `hours`, and a quarter of that (at least 6 h) of forecast when there is one.
     const now = new Date(), start = now - hours * HOUR, ahead = fc.time.length ? Math.max(6, hours / 4) : 0;
     status.textContent = "";
@@ -528,7 +561,7 @@ async function load() {
     const prior = hours <= 24 ? priorDay(energy, start) : { time: [], kwh: [] };
     const gasPrior = hours <= 24 ? priorDay(gasEnergy, start) : { time: [], kwh: [] };
     data = { hours, start, end: now.getTime() + ahead * HOUR, zones: byZone(zones), evohome: zones, outdoor, knmi, energy,
-             prior, power, tech, noise, fc, bnb: byZone(tado), tado, gas, gasEnergy, gasPrior, pm25 };
+             prior, power, tech, noise, fc, bnb: byZone(tado), tado, gas, gasEnergy, gasPrior, pm25, prices, dayAhead };
     showFresh(data);
     loadedAt = Date.now();
     render();

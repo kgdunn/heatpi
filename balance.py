@@ -359,6 +359,47 @@ def daily(db_path, hours):
     return out
 
 
+def fit_days(by_day, before, days=3):
+    """The house over the last `days` whole local days before the date `before` (each with 23 or more
+    hours and sunshine): W/K, scaled so those days close at 100 %, and their means of the inside
+    temperature, gains and L1's other loads (hot water, kitchen). None when there is no such day."""
+    use = [group for day, group in sorted(by_day.items())
+           if day < before and len(group) >= 23 and all(row["sun"] is not None for row in group)][-days:]
+    if not use:
+        return None
+    hours = [row for group in use for row in group]
+    def mean(key):
+        return sum(key(row) for row in hours) / len(hours)
+    def per_kelvin(group):                                    # kW of heat in per kelvin inside - outside
+        return sum(row[k] or 0 for row in group for k in IN) / sum(row["t_in"] - row["t_out"] for row in group)
+    return {"w_per_k": per_kelvin(hours), "daily_w_per_k": [1000 * per_kelvin(group) for group in use],
+            "days": len(use), "t_in": mean(lambda row: row["t_in"]),
+            "gains": mean(lambda row: row["appliances"] + row["people"]),
+            "l1_other": mean(lambda row: row["l1"] - row["heat_pump"] / row["cop"])}
+
+
+def heat_pump_hours(fit, weather, cop_at):
+    """[(when, °C, COP, heat pump kW, L1 kW)] for weather rows [(ts_utc, °C, rad_wm2)], each the hour
+    ending at ts_utc:  heat = W/K x (inside - outdoor) - gains - sun,  L1 = heat / COP + other loads."""
+    out = []
+    for ts, temp, rad in weather:
+        when = datetime.fromisoformat(ts)
+        cop = cop_at(when, temp)[0]
+        sun = sum(hole * on_facade(rad or 0, when - timedelta(minutes=30), facing)   # rad: the hour before ts
+                  for facing, hole in house.SUN_HOLES.items()) / 1000
+        heat = max(0.0, fit["w_per_k"] * (fit["t_in"] - temp) - fit["gains"] - sun)
+        out.append((when, temp, cop, heat / cop, heat / cop + fit["l1_other"]))
+    return out
+
+
+def by_local_day(db_path, since):
+    """hourly() rows from the local datetime `since`, grouped {local date: [rows]}."""
+    out = defaultdict(list)
+    for row in hourly(db_path, since.astimezone(timezone.utc).isoformat()):
+        out[row["when"].astimezone(LOCAL).date()].append(row)
+    return out
+
+
 def forecast(db_path, days=3):
     """The heat pump for the coming hours, from the newest weather forecast (forecast_logger.py) and the
     house: its heat loss per kelvin (W/K) is scaled so that the last `days` whole days close at 100 %.
@@ -371,12 +412,7 @@ def forecast(db_path, days=3):
     several hours, not hour by hour."""
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=days + 1)).astimezone(LOCAL).replace(hour=0, minute=0, second=0, microsecond=0)
-    by_day = defaultdict(list)
-    for row in hourly(db_path, since.astimezone(timezone.utc).isoformat()):
-        by_day[row["when"].astimezone(LOCAL).date()].append(row)
-    today = now.astimezone(LOCAL).date()
-    use = [group for day, group in sorted(by_day.items())
-           if day < today and len(group) >= 23 and all(row["sun"] is not None for row in group)][-days:]
+    fit = fit_days(by_local_day(db_path, since), now.astimezone(LOCAL).date(), days)
     out = {key: [] for key in ("time", "temp_c", "hp_kw", "l1_kw")}
     with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)) as db:
         issued = rows(db, "SELECT max(issued_utc) FROM forecast")
@@ -384,38 +420,60 @@ def forecast(db_path, days=3):
                            "ORDER BY ts_utc", issued[0][0] if issued else None,
                        (now - timedelta(hours=1)).isoformat())
         cop_at, periods = cop_model(db)
-    if not use:
+    if not fit:
         out["model"] = {"why": "needs a whole day with power, rooms, outdoor and sun data"}
         return out
-
-    hours = [row for group in use for row in group]
-    def mean(key):
-        return sum(key(row) for row in hours) / len(hours)
-    def per_kelvin(group):                                    # kW of heat in per kelvin inside - outside
-        return sum(row[k] or 0 for row in group for k in IN) / sum(row["t_in"] - row["t_out"] for row in group)
-    w_per_k = per_kelvin(hours)
-    gains = mean(lambda row: row["appliances"] + row["people"])
-    l1_other = mean(lambda row: row["l1"] - row["heat_pump"] / row["cop"])
-    t_in, cops = mean(lambda row: row["t_in"]), []
-    for ts, temp, rad in weather:
-        when = datetime.fromisoformat(ts)
-        cop = cop_at(when, temp)[0]
-        cops.append(cop)
-        sun = sum(hole * on_facade(rad or 0, when - timedelta(minutes=30), facing)   # rad: the hour before ts
-                  for facing, hole in house.SUN_HOLES.items()) / 1000
-        heat = max(0.0, w_per_k * (t_in - temp) - gains - sun)
+    hours = heat_pump_hours(fit, weather, cop_at)
+    for when, temp, _, hp_kw, l1_kw in hours:
         out["time"].append(when.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M:%S"))
         out["temp_c"].append(temp)
-        out["hp_kw"].append(round(heat / cop, 3))
-        out["l1_kw"].append(round(heat / cop + l1_other, 3))
-    daily_w_per_k = [1000 * per_kelvin(group) for group in use]
-    out["model"] = {"w_per_k": round(1000 * w_per_k), "range": [round(min(daily_w_per_k)), round(max(daily_w_per_k))],
-                    "days": len(use), "t_in": round(t_in, 1), "gains_kw": round(gains, 2),
+        out["hp_kw"].append(round(hp_kw, 3))
+        out["l1_kw"].append(round(l1_kw, 3))
+    cops = [cop for _, _, cop, _, _ in hours]
+    out["model"] = {"w_per_k": round(1000 * fit["w_per_k"]),
+                    "range": [round(min(fit["daily_w_per_k"])), round(max(fit["daily_w_per_k"]))],
+                    "days": fit["days"], "t_in": round(fit["t_in"], 1), "gains_kw": round(fit["gains"], 2),
                     "cop": [round(min(cops), 2), round(max(cops), 2)] if cops else None,
                     "cop_scale": round(periods[-1][4] if periods else house.COP_SCALE_DEFAULT, 2),
-                    "l1_other_kw": round(l1_other, 2),
+                    "l1_other_kw": round(fit["l1_other"], 2),
                     "issued": datetime.fromisoformat(issued[0][0]).astimezone(LOCAL).strftime("%Y-%m-%d %H:%M")
                     if weather else None}
+    return out
+
+
+def day_ahead(db_path, hours, days=3):
+    """For each local day in the last `hours`: L1's kWh since midnight as forecast() would have said at
+    that midnight, from the newest weather run issued by then and the `days` whole days before. Hourly
+    from 0 at 00:00 to the day's total at 23:59, like the dashboard's `energy`, to set against what came.
+    shortcut: the COP scale uses every counter reading, also later ones; redo as-of if the scale moves much."""
+    now = datetime.now(timezone.utc)
+    first, today = (now - timedelta(hours=hours)).astimezone(LOCAL).date(), now.astimezone(LOCAL).date()
+    start = datetime(first.year, first.month, first.day, tzinfo=LOCAL)
+    by_day = by_local_day(db_path, start - timedelta(days=days + 1))
+    out = {"time": [], "kwh": []}
+    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)) as db:
+        cop_at, _ = cop_model(db)
+        for n in range((today - first).days + 1):
+            day = first + timedelta(days=n)
+            midnight = datetime(day.year, day.month, day.day, tzinfo=LOCAL)
+            nxt = day + timedelta(days=1)
+            a = midnight.astimezone(timezone.utc)
+            b = datetime(nxt.year, nxt.month, nxt.day, tzinfo=LOCAL).astimezone(timezone.utc)
+            issued = rows(db, "SELECT max(issued_utc) FROM forecast WHERE issued_utc <= ?", a.isoformat())
+            weather = rows(db, "SELECT ts_utc, temp_c, rad_wm2 FROM forecast WHERE issued_utc = ? AND ts_utc > ? "
+                               "AND ts_utc <= ? ORDER BY ts_utc", issued[0][0] if issued else None, a.isoformat(),
+                           b.isoformat())
+            fit = fit_days(by_day, day, days)
+            if not fit or not weather:
+                continue
+            kwh = 0.0
+            out["time"].append(midnight.strftime("%Y-%m-%d %H:%M:%S"))
+            out["kwh"].append(0.0)
+            for when, *_, l1_kw in heat_pump_hours(fit, weather, cop_at):
+                kwh += l1_kw                                  # each row: the hour ending at `when`
+                local = min(when, b - timedelta(minutes=1)).astimezone(LOCAL)   # 24:00 drawn as 23:59
+                out["time"].append(local.strftime("%Y-%m-%d %H:%M:%S"))
+                out["kwh"].append(round(kwh, 3))
     return out
 
 
