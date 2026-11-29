@@ -135,7 +135,7 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
   a manual change or in away mode, failing to "do nothing", noting each write in `events`, from a
   script on the Pi, never from the dashboard (it has no login). Zone modes read as
   `follow_schedule`, `temporary_override`, ...; the system mode as `auto`, `away`, ...
-- **Heat balance:** `house.py` holds the house (areas, U-values, where each part loses heat to),
+- **Heat balance:** `house.py` holds the house (areas, U-values, where each part loses heat to, prices),
   `balance.py` the calculation; both use only the standard library because the dashboard imports
   them. The reasoning and the open questions are in NOTES.md.
 - **Testing the dashboard:** build a mock `p1.sqlite`, run `dashboard.py --port 8092`, and check

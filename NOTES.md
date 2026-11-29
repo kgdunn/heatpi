@@ -102,6 +102,19 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   fresh) but the dashboard process still ran code from before the `tado` query, because a restart
   in `update.sh` had not happened. The header now says "Server needs a restart" when the server's
   own files changed since it started, and `update.sh` says loudly when a restart fails.
+- **Time axes** (29 Nov): a tick at midnight shows the date alone ("29 Nov"), the others the hour
+  ("12"), or "07:30" when under an hour apart. The page makes the ticks for the range in view and
+  again after a zoom or drag, so they always fit. The heat-balance page's moving chart likewise
+  drops "00:00" when its ticks are a day apart.
+- **Energy panels: three views** (29 Nov). Tapping the heat-pump or gas title goes round kWh since
+  midnight, the same in euros, and kW. Prices live in `house.PRICES` (electricity €0.37006 per kWh,
+  one price: the night rate is 1 % lower). The gas price of the home above is not known yet, so its
+  euro view says "no price" until `gas_eur_per_m3` is filled in. In the euro view the pink "a day
+  earlier" line gives way to each day's forecast made at its midnight (violet, dashed):
+  `balance.day_ahead` runs the same model as `balance.forecast`, as of that midnight, with the
+  weather run issued by then and the three whole days before. The gap between it and the grey line
+  is the model's error, day by day. Shortcut: the COP scale uses every counter reading, also later
+  ones.
 - **Outdoor PM2.5** (29 Nov): a fifth row, full width. RIVM's calibrated PM2.5 (`street_air`, quantity
   `pm25_kal`, published as fast as the raw values) of the eight street sensors: each sensor's hour as a
   faint dot, their median as the line, so one sensor in a plume or failing does not move it. A dotted

@@ -268,10 +268,12 @@ function movingBalance() {
                   line("Explained losses", explained, COLOR.outdoors, " (%{customdata[0]:.0f}%), outdoors %{customdata[1]:.1f} °C")];
   const from = noSun.indexOf(true), div = document.getElementById("moving");
   const layout = {
-    showlegend: false, hovermode: "x unified", hoverlabel: HOVER, margin: { t: 18, r: 8, b: 40, l: 44 },
+    showlegend: false, hovermode: "x unified", hoverlabel: HOVER, margin: { t: 18, r: 8, b: 28, l: 44 },
     paper_bgcolor: COLOR.surface, plot_bgcolor: COLOR.surface,
-    xaxis: { type: "date", tickformat: "%-d %b<br>%H:%M", hoverformat: "%a %-d %b %H:%M", tickangle: 0,
-             nticks: Math.max(2, Math.floor((div.clientWidth - 52) / 70)), showgrid: false, linecolor: COLOR.rule },
+    // Ticks at midnight only, labelled with the date alone, as many days apart as fit (about 60 px each).
+    xaxis: { type: "date", tickformat: "%-d %b", hoverformat: "%a %-d %b %H:%M", tickangle: 0,
+             tick0: x[0].slice(0, 10) + " 00:00", showgrid: false, linecolor: COLOR.rule,
+             dtick: DAY * Math.max(1, Math.ceil((new Date(x.at(-1).replace(" ", "T")) - new Date(x[0].replace(" ", "T"))) / DAY / Math.max(2, Math.floor((div.clientWidth - 52) / 60)))) },
     yaxis: { ticksuffix: " kW", gridcolor: COLOR.rule, rangemode: "tozero", zerolinecolor: COLOR.muted, fixedrange: true },
     // Hours KNMI has not published yet have no sun in "heat in": that stretch gets a grey band.
     shapes: from < 0 ? [] : [{ type: "rect", xref: "x", yref: "paper", x0: x[from], x1: x[last], y0: 0, y1: 1,
