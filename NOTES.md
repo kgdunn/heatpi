@@ -102,6 +102,13 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   fresh) but the dashboard process still ran code from before the `tado` query, because a restart
   in `update.sh` had not happened. The header now says "Server needs a restart" when the server's
   own files changed since it started, and `update.sh` says loudly when a restart fails.
+- **Outdoor PM2.5** (29 Nov): a fifth row, full width. RIVM's calibrated PM2.5 (`street_air`, quantity
+  `pm25_kal`, published as fast as the raw values) of the eight street sensors: each sensor's hour as a
+  faint dot, their median as the line, so one sensor in a plume or failing does not move it. A dotted
+  line marks WHO's daily guideline (15 µg/m³); the scale always shows it. The "street" legend key
+  hides the dots here too. Winter evenings with wood stoves reach about twice the guideline (31 µg/m³
+  at a nearby sensor, 29 Nov 06:00 local). Use: the ventilation draws this air in, so its filters
+  matter; later, the unit could run lower during a plume.
 - **Latest data** (28 Nov): beside "Code update", the time of the newest reading on the page (with
   the date when not today). A source past about three of its intervals shows in red with its age,
   e.g. "late: tado 4 h" (P1 10 min, evohome 30, tado 75, BnB P1 30, room sensor 10, KNMI 60, street
