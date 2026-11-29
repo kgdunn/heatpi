@@ -13,7 +13,8 @@ it got here, the heating system, findings and open items are in @NOTES.md. Read 
 - **Secrets** live outside the repo: `~/.p1_token` and `~/.p1_token_bnb` (the two HomeWizard P1s), `~/.evohome` (TCC e-mail and
   password, chmod 600), `~/.knmi` (KNMI EDR key, set up on 22 Nov 2026), `~/.airbnb_ical` (the home above's calendar link;
   its token gives read access to the bookings), `~/.tado` (tado refresh token and home id, chmod 600;
-  rotated at every use, so only `tado_logger.py` may use it). Never print, log or commit them.
+  rotated at every use, so only `tado_logger.py` may use it), `~/.street_sensors` (the street sensors' ids, which one is
+  ours, which read a warm wall: RIVM's public map would place the house). Never print, log or commit them.
   The repo is public: keep personal details (address, e-mail, routines) out of code and notes.
 - **Dashboard:** http://192.168.86.42:8080 on the home network only. Never expose it to the internet.
 - **P1 meter:** HomeWizard P1 at 192.168.86.38 (DHCP reservation), local API v2. The home above has its
@@ -82,7 +83,7 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
 | `room` | 1/min | technical room (basement): `temp_c`, `rh`, `n` reads |
 | `loudness` | 1/min | technical room: `mean`, `p95`, `max` in raw 12-bit units (0-4095), `n` samples |
 | `street_temp` | hourly | Luchtwachters sensors via the RIVM API: `sensor`, `temp_c` (`street_air`: PM and more) |
-| `street_consensus` | hourly | `temp_c` (sun-robust consensus), `n_sensors`, `sun_elev`, `facade_excess` (our sensor de-0001 minus consensus: sun on our facade). Rewritten whole each hour. |
+| `street_consensus` | hourly | `temp_c` (sun-robust consensus), `n_sensors`, `sun_elev`, `facade_excess` (our own sensor minus consensus: sun on our facade). Rewritten whole each hour. |
 | `knmi_temp` | 10 min, since 22 Nov 2026 | KNMI station `0-20000-0-06344` (Rotterdam Airport): `temp_c` |
 | `knmi_live` | 10 min, since 22 Nov 2026 | Same station, for the balance: `rad_wm2` (sunshine on a flat surface), `wind_ms`, `wind_dir`, `rain_mmh`, `soil_c` (soil at 1 m). `ts_utc` is the end of the 10 minutes. The balance uses `rad_wm2` until `knmi_hourly` has the hour. |
 | `knmi_hourly` | hourly, about 2 days late | KNMI Rotterdam (station 344), validated: `temp_c`, `wind_ms`, `wind_dir`, `rad_wm2` (sunshine on a flat surface), `rain_mm`, `rain_h`. `ts_utc` is the start of the hour. |
@@ -106,7 +107,7 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
   in one step of about 2.6 kW; `balance.py` finds its runs by that step (`hp_check.py` and
   `recent.py` do not). The heat pump only heats the underfloor-heating buffer tank.
 - **Outdoor temperature:** use `street_consensus.temp_c`. The Vaillant's own outdoor sensor reads
-  about 1 K warm (sun, window frame). de-0005 and de-0007 sit against warm walls: stored, left out.
+  about 1 K warm (sun, window frame). Two sit against warm walls (named in `~/.street_sensors`): stored, left out.
 - **Zone temperatures:** `temp_c` comes in 0.5 °C steps (the v2 API rounds): use means over an hour
   or longer, or `coalesce(temp_fine_c, temp_c)` (0.1 °C from the v1 API, since 28 Nov 2026).
 - **Room and loudness data from before the Pi moved** to the technical room were measured

@@ -95,9 +95,9 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   sensors measure more: the Ohnics map shows humidity and air pressure for ours too. Here only the
   temperature is used (and PM2.5 on the dashboard). `street_consensus.py` removes each sensor's night offset (learned in the
   dark), drops sunlit readings more than 1 K above the coolest quarter, and averages the rest. Not
-  distance-weighted. de-0005 and de-0007 are left out.
+  distance-weighted. The two on warm walls are left out.
 - Night offsets against the group median, 1-29 Nov (hourly, sun 6° or more below the horizon):
-  de-0005 +2.3 K and de-0007 +1.1 K (warm walls: why they are left out), ours -0.1 K.
+  the two on warm walls +2.3 K and +1.1 K (why they are left out), ours -0.1 K.
   Ours therefore picks up no warmth from the house at night.
 - Ours in the sun: up to +5.7 K above the consensus (mean of the sunny hours with the sun between
   165° and 180°). Fitting extra warmth = a x sun on a wall facing θ + b (balance.on_facade, Open-Meteo
@@ -105,10 +105,9 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   SSW (~200°) fits clearly worse (R² 0.3-0.4). That matches the back of the house (225°). A sensor
   that warms with a lag, or hourly values stamped at the hour's start, could move θ by about 10°.
   This is the first orientation estimate: the session that built the consensus fitted none.
-- Privacy: RIVM publishes every sensor's location, and this public repo names which sensor is ours
-  (outdoor_temp.py, street_consensus.py, compare_temps.py, README, CLAUDE.md). Together they place
-  the garden. Kevin to decide whether the ID moves to a file on the Pi, like the tokens; git history
-  keeps the old mentions unless rewritten.
+- Privacy (29 Nov): RIVM publishes every sensor's location, so the sensor ids, and which one is
+  ours, now live in `~/.street_sensors` on the Pi, not in this public repo, and the git history was
+  rewritten without them. Never write a sensor id, Thing or datastream id here.
 
 ## Dashboard
 
