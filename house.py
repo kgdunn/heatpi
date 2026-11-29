@@ -25,6 +25,10 @@ COP_SCALE_DEFAULT = 0.8         # real COP / guide COP before any counters are l
 # (insulation under its pipes unknown: question 8 in NOTES).
 FLOORS = {"Living Room": {"area": 55, "below": "basement", "u_down": 1.0, "kj_per_m2k": 140},
           "Bedroom": {"area": 33, "below": "ground", "u_down": 0.3, "kj_per_m2k": 140}}
+# What one more kWh costs (supplier's sheet of 25 Nov 2026, from 1 Jan 2027, with VAT and energy tax).
+# shortcut: one electricity price; the night rate is 1 % lower (0.36643). Gas for the home above: its
+# price per m3 is not known yet (None: the dashboard says so instead of guessing).
+PRICES = {"electricity_eur_per_kwh": 0.37006, "gas_eur_per_m3": None}
 # frost_rule.py: on a night with frost in the forecast, lift this zone's setpoint slots below the floor.
 FROST_RULE = {"zone": "Living Room", "floor": 18.0, "frost": 0.0}
 

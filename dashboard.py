@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import balance
+import house
 import rooms
 
 HERE = Path(__file__).parent
@@ -162,7 +163,9 @@ def schedule(hours):
 # Series built in Python rather than in one query.
 COMPUTED = {"energy": energy, "balance": lambda hours: balance.daily(DB, hours), "schedule": schedule,
             "bnb_gas": bnb_gas, "bnb_gas_energy": bnb_gas_energy,
-            "forecast": lambda hours: {**balance.forecast(DB), "rooms": rooms.forecast(DB)}}  # the coming 48 h
+            "forecast": lambda hours: {**balance.forecast(DB), "rooms": rooms.forecast(DB)},   # the coming 48 h
+            "day_ahead": lambda hours: balance.day_ahead(DB, hours),        # each day's forecast, made at its midnight
+            "prices": lambda hours: {**house.PRICES, "gas_kwh_per_m3": GAS_KWH_PER_M3}}
 
 
 PYTHON = ("dashboard.py", "balance.py", "house.py", "rooms.py")   # the server's own code: a change needs a restart
