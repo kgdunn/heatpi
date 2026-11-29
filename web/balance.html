@@ -24,7 +24,8 @@
   h2 + p { margin: 0 0 4px; }
   ul { padding-left: 18px; margin: 4px 0; }
   code { font-size: 12px; background: #f1f0ec; padding: 1px 4px; border-radius: 3px; }
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 4px; }
+  #sankey { height: 380px; }
   .tile { border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; min-width: 0; }
   .tile .label { font-size: 12px; color: var(--muted); }
   .tile .value { font-size: 22px; font-weight: 600; line-height: 1.2; }
@@ -50,7 +51,8 @@
                 border-radius: 0 4px 4px 0; opacity: 0.3; }
   td.barred span { position: relative; }
   #partsTable td:last-child { white-space: normal; min-width: 200px; }   /* the note may wrap */
-  @media (max-width: 760px) { h1 { font-size: 15px; } .tile .value { font-size: 19px; } }
+  @media (max-width: 760px) { h1 { font-size: 15px; } .tile .value { font-size: 19px; }
+                              .tiles { grid-template-columns: repeat(2, 1fr); } #sankey { height: 420px; } }
 </style>
 </head>
 <body>
@@ -74,6 +76,11 @@
 <main>
   <h2 id="tilesTitle"></h2>
   <div class="tiles" id="tiles"></div>
+
+  <h2>Where the heat goes <small>kW, mean over the same days</small></h2>
+  <p>In from the left; out to the right, as house.py works it out from the measured temperatures. The left-over is
+    what the model does not explain yet: the home above, storage, errors in U-values and COP.</p>
+  <div id="sankey" class="chart" role="img" aria-label="Flow diagram: heat in from the heat pump, people and appliances and the sun, out through windows, walls, ventilation, draughts, the ground and the NW neighbour, and the left-over. The table further down holds the numbers per day."></div>
 
   <h2>Heat in and out <small>kWh per day</small></h2>
   <p>Up: heat that came in. Down: where it went. The number on top is the share that is explained.</p>
@@ -140,11 +147,13 @@ let days = [], parts = [], hourly = null, estimated = {};
 function prepare(b) {
   return b.day.map((day, i) => {
     const pump = b.heat_pump[i], appliances = b.appliances[i] + b.people[i], sun = b.sun[i];
-    const outdoors = b.windows[i] + b.walls[i] + b.ventilation[i] + b.draughts[i], ground = b.ground[i];
+    const windows = b.windows[i], walls = b.walls[i], ventilation = b.ventilation[i], draughts = b.draughts[i];
+    const outdoors = windows + walls + ventilation + draughts, ground = b.ground[i];
     const neighbour = b.neighbour_nw?.[i] ?? 0;
     const heatIn = pump + appliances + (sun ?? 0), explained = outdoors + ground + neighbour;
     return { day, hours: b.hours[i], whole: b.hours[i] >= 23, tIn: b.t_in[i], tOut: b.t_out[i], hotWater: b.hot_water?.[i],
              cop: b.cop[i], copLogged: b.cop_logged[i], pump, appliances, sun, outdoors, ground, neighbour,
+             windows, walls, ventilation, draughts,
              heatIn, explained, left: heatIn - explained, share: 100 * explained / heatIn };
   });
 }
@@ -195,19 +204,55 @@ function fillTable(id, columns, rows, foot) {
 
 // The headline numbers: all whole days of the period together. One day alone misleads, because floors and
 // walls store heat on one day and give it back on the next. Without a whole day: the latest day so far.
-function tiles() {
+// Each term as mean kW over those hours.
+function period() {
   const whole = days.filter(d => d.whole), use = whole.length ? whole : [days.at(-1)];
-  const sum = key => use.reduce((s, d) => s + (d[key] ?? 0), 0);
-  const heatIn = sum("heatIn"), explained = sum("explained"), left = heatIn - explained, hours = sum("hours");
+  const hours = use.reduce((s, d) => s + d.hours, 0);
+  const kw = key => use.reduce((s, d) => s + (d[key] ?? 0), 0) / hours;          // kWh over the hours = mean kW
+  const mean = key => use.reduce((s, d) => s + d[key] * d.hours, 0) / hours;     // hour-weighted mean
+  return { use, whole, hours, kw, tIn: mean("tIn"), tOut: mean("tOut") };
+}
+
+// Tiles: the loss the model predicts against the loss measured (all the heat that came in, which over whole
+// days is what the house lost), both in kW and per kelvin between inside and out; the heat pump; the gap.
+function tiles() {
+  const { use, whole, hours, kw, tIn, tOut } = period(), dT = tIn - tOut;
   const first = dayLabel(use[0].day, false), last = dayLabel(use.at(-1).day, false);
   document.getElementById("tilesTitle").textContent = !whole.length ? `${dayLabel(use[0].day)}, ${hours} hours so far`
     : whole.length === 1 ? dayLabel(use[0].day) : `${first} to ${last}: ${whole.length} whole days together`;
   const tile = (label, value, sub) => { const t = el("div", null, "tile");
     t.append(el("div", label, "label"), el("div", value, "value"), el("div", sub, "sub")); return t; };
+  const heatIn = kw("heatIn"), explained = kw("explained"), pump = kw("pump");
+  const electric = use.reduce((s, d) => s + (d.cop ? d.pump / d.cop : 0), 0) / hours;
   document.getElementById("tiles").replaceChildren(
-    tile("Heat in", `${heatIn.toFixed(0)} kWh`, `${(24 * heatIn / hours).toFixed(1)} kWh a day`),
-    tile("Explained", `${(100 * explained / heatIn).toFixed(0)}%`, "outdoors, ground, NW neighbour"),
-    tile("Left over", `${(1000 * left / hours).toFixed(0)} W`, "on average: home above, storage, errors"));
+    tile("Predicted heat loss", `${explained.toFixed(2)} kW`, `${(1000 * explained / dT).toFixed(0)} W/K, house.py at ${tOut.toFixed(1)} °C outside`),
+    tile("Measured heat loss", `${heatIn.toFixed(2)} kW`, `${(1000 * heatIn / dT).toFixed(0)} W/K: all heat in, ${tIn.toFixed(1)} °C inside`),
+    tile("Heat pump", `${pump.toFixed(2)} kW`, `from ${electric.toFixed(2)} kW of electricity (COP model)`),
+    tile("Left over", `${(heatIn - explained).toFixed(2)} kW`, `${(100 * explained / heatIn).toFixed(0)}% explained: home above, storage, errors`));
+}
+
+// Sankey: heat in -> the house -> where it goes, mean kW over the tiles' days. A negative left-over (more
+// explained than came in) becomes an input, so every band stays positive.
+function sankey() {
+  const { kw } = period(), left = kw("heatIn") - kw("explained");
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const ins = [["Heat pump", kw("pump"), css("--pump")], ["People, appliances", kw("appliances"), css("--appliances")],
+               ["Sun", kw("sun"), css("--sun")]];
+  const outs = [["Windows", kw("windows"), css("--outdoors")], ["Walls", kw("walls"), css("--outdoors")],
+                ["Ventilation", kw("ventilation"), css("--outdoors")], ["Draughts", kw("draughts"), css("--outdoors")],
+                ["Ground", kw("ground"), css("--ground")], ["NW neighbour (est.)", kw("neighbour"), css("--neighbour")]];
+  (left >= 0 ? outs : ins).push([left >= 0 ? "Left over" : "More out than in", Math.abs(left), css("--left")]);
+  const flows = [...ins, ...outs].filter(([, v]) => v > 0.005), nIn = ins.filter(([, v]) => v > 0.005).length;
+  const label = flows.map(([name, v]) => `${name} ${v.toFixed(2)} kW`), house = flows.length;   // every number with its unit
+  const alpha = hex => hex + "99";                                               // the bands lighter than the nodes
+  const trace = { type: "sankey", arrangement: "fixed", valueformat: ".2f", valuesuffix: " kW",
+    node: { label: [...label, "Our house"], color: [...flows.map(f => f[2]), css("--text-2")], pad: 12, thickness: 14,
+            line: { width: 0 }, hovertemplate: "%{label}<extra></extra>" },
+    link: { source: flows.map((_, i) => (i < nIn ? i : house)), target: flows.map((_, i) => (i < nIn ? house : i)),
+            value: flows.map(f => f[1]), color: flows.map(f => alpha(f[2])),
+            hovertemplate: "%{source.label} → %{target.label}<extra></extra>" } };
+  Plotly.react("sankey", [trace], { margin: { t: 8, r: 8, b: 8, l: 8 }, font: { size: 12, color: css("--text") },
+    paper_bgcolor: css("--surface") }, { responsive: true, displayModeBar: false });
 }
 
 // Stacked bars per day. Heat in goes up; heat out goes down as negative values. The left-over makes
@@ -379,7 +424,7 @@ function notes() {
 
 function render() {
   if (!days.length) return;
-  tiles(); bars(); movingBalance(); signature();
+  tiles(); sankey(); bars(); movingBalance(); signature();
 }
 
 async function load() {

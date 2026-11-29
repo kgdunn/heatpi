@@ -138,6 +138,13 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   ones. 28 Nov has no such line: `forecast_logger.py` began that morning, so no weather run was
   issued by its midnight; 29 Nov is the first day with one. Days whose data are final are kept in
   memory, so the page asks for this at every refresh at little cost.
+- **Heat balance page, top** (30 Nov, after Tomas McGuinness's dashboard on LinkedIn): four tiles for
+  the whole days of the period: predicted heat loss (house.py's losses at the measured temperatures)
+  and measured heat loss (all heat in, which over whole days is what the house lost), each in kW and
+  W/K; the heat pump's heat and its electricity (COP model, no heat meter yet); the left-over. Below
+  them, a Sankey of the same days in mean kW: heat pump, people and appliances, sun -> the house ->
+  windows, walls, ventilation, draughts, ground, NW neighbour, left-over. A negative left-over
+  becomes an input ("More out than in").
 - **Outdoor PM2.5** (29 Nov): a fifth row, full width. RIVM's calibrated PM2.5 (`street_air`, quantity
   `pm25_kal`, published as fast as the raw values) of the eight street sensors: each sensor's hour as a
   faint dot, their median as the line, so one sensor in a plume or failing does not move it. A dotted
