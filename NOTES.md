@@ -110,11 +110,14 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   midnight, the same in euros, and kW. Prices live in `house.PRICES` (electricity €0.37006 per kWh,
   one price: the night rate is 1 % lower; gas €1.87285 per m3, the same sheets for both homes). A
   `gas_eur_per_m3` of None would make the gas panel's euro view say "no price". In the euro view the pink "a day
-  earlier" line gives way to each day's forecast made at its midnight (violet, dashed):
+  earlier" line gives way to each day's forecast made at its midnight (violet, dashed; the kWh and kW
+  views show it too, the kWh view next to the pink line):
   `balance.day_ahead` runs the same model as `balance.forecast`, as of that midnight, with the
   weather run issued by then and the three whole days before. The gap between it and the grey line
   is the model's error, day by day. Shortcut: the COP scale uses every counter reading, also later
-  ones.
+  ones. 28 Nov has no such line: `forecast_logger.py` began that morning, so no weather run was
+  issued by its midnight; 29 Nov is the first day with one. Days whose data are final are kept in
+  memory, so the page asks for this at every refresh at little cost.
 - **Outdoor PM2.5** (29 Nov): a fifth row, full width. RIVM's calibrated PM2.5 (`street_air`, quantity
   `pm25_kal`, published as fast as the raw values) of the eight street sensors: each sensor's hour as a
   faint dot, their median as the line, so one sensor in a plume or failing does not move it. A dotted

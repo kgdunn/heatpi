@@ -62,7 +62,7 @@ const ROOM_COLOR = { "Badkamer": "#2a78d6", "Bedroom": "#eb6834", "Logeer": "#1f
                      "BnB": "#8a6d00" };            // BnB: the home above, from its tado
 const UPSTAIRS = new Set(["Living Room"]);
 const NEUTRAL = "#5b5a56", LIGHT = "#a3a29d", PRIOR = "#f0a6c6";   // PRIOR: light pink, a day earlier
-const DAY_AHEAD = "#6a4ce2";                         // violet: each day's forecast, made at its midnight (euro view)
+const DAY_AHEAD = "#6a4ce2";                         // violet: each day's forecast, made at its midnight
 const UNIT = { kwh: "kWh/day", eur: "€/day", kw: "kW" };
 const KNMI = "#6da7ec";                            // light blue: the official station, next to the grey street line
 const HOUR = 3600e3;
@@ -186,7 +186,7 @@ let hpMode = (() => { try { return localStorage.getItem("hpMode") ?? "kwh"; } ca
 function toggleHeatPump() {
   hpMode = HP_MODES[(HP_MODES.indexOf(hpMode) + 1) % HP_MODES.length];
   try { localStorage.setItem("hpMode", hpMode); } catch {}
-  hpMode === "eur" && !data?.dayAhead ? load() : render();     // the euro view needs each day's forecast
+  render();
 }
 
 // A cumulative series in euros: every value times the price (null stays a gap). No price: nothing.
@@ -361,11 +361,10 @@ function render() {
   const asShown = (d, price) => euro ? inEuros(d, price) : d;  // kWh, or the same in euros
   const amount = v => euro ? `€${v.toFixed(2)}` : v.toFixed(1);
   const note = (d, what) => (d.time.length ? "" : ` · <i>${missing(d, what)}</i>`);   // empty panel: say why
-  // The euro view sets each day against the forecast made at its midnight (how well the model did), not
-  // against the day before.
-  const ahead = asShown(projection(energy, fc), elec);
-  const daily = asShown(dailyEnergy(energy), elec), before = euro ? asShown(dailyEnergy(dayAhead ?? { time: [], kwh: [] }), elec)
-                                                                    : dailyEnergy(prior);
+  // Each day against the forecast made at its midnight (violet): how well the model did. The kWh view
+  // also keeps the day before (pink); the euro view leaves it out.
+  const ahead = asShown(projection(energy, fc), elec), atMidnight = asShown(dailyEnergy(dayAhead), elec);
+  const daily = asShown(dailyEnergy(energy), elec), before = euro ? { x: [], y: [], totals: [] } : dailyEnergy(prior);
   const gasDaily = asShown(dailyEnergy(gasEnergy), gasPrice), gasBefore = euro ? { x: [], y: [], totals: [] }   // no gas forecast yet
                                                                                 : dailyEnergy(gasPrior);
   const noiseLine = smooth(noise.time, noise.mean, TECH_SMOOTH_HOURS);
@@ -379,9 +378,9 @@ function render() {
   const outdoorKeys = [legendKey("street", "street", `<b class="dot"></b>`)];
   if (knmi.time.length) outdoorKeys.push(legendKey("knmi", "KNMI Rotterdam", `<i style="border-color:${KNMI}"></i>`));
   legend.push(legendKey("setpoint", "setpoint", `<i class="dotted"></i>`), group("Outdoor:", outdoorKeys));
-  if (euro && dayAhead?.time.length)
+  if (dayAhead.time.length)
     legend.push(group("Heat pump:", [legendKey("dayahead", "forecast at 00:00", `<i class="dashed" style="border-color:${DAY_AHEAD}"></i>`)]));
-  else if (hpMode === "kwh" && (prior.time.length || gasPrior.time.length))
+  if (hpMode === "kwh" && (prior.time.length || gasPrior.time.length))
     legend.push(group("Heat pump, gas:", [legendKey("prior", "a day earlier", `<i style="border-color:${PRIOR}"></i>`)]));
   if (fc.time.length) legend.push(legendKey("forecast", "forecast", `<i class="dashed"></i>`));
   document.getElementById("legend").innerHTML = legend.join("");
@@ -419,10 +418,11 @@ function render() {
     { x: fc.time, y: fc.temp_c, name: "Forecast", xaxis: "x3", yaxis: "y3", visible: shown("forecast"),
       line: { color: KNMI, width: 2, dash: "dash" }, hovertemplate: "Forecast: %{y:.1f} °C<extra></extra>" },
     ...(cumulative ? [
-      euro ? { x: before.x, y: before.y, name: "Forecast at 00:00", xaxis: "x4", yaxis: "y4", visible: shown("dayahead"),
-               line: { color: DAY_AHEAD, width: 2, dash: "dash" }, hovertemplate: "Forecast made at 00:00: €%{y:.2f}<extra></extra>" }
-           : { x: before.x, y: before.y, name: "1 day earlier", xaxis: "x4", yaxis: "y4",   // empty unless 24 h view
-               visible: shown("prior"), line: { color: PRIOR, width: 2 }, hovertemplate: "1 day earlier: %{y:.1f} kWh<extra></extra>" },
+      { x: before.x, y: before.y, name: "1 day earlier", xaxis: "x4", yaxis: "y4",   // empty unless the 24 h kWh view
+        visible: shown("prior"), line: { color: PRIOR, width: 2 }, hovertemplate: "1 day earlier: %{y:.1f} kWh<extra></extra>" },
+      { x: atMidnight.x, y: atMidnight.y, name: "Forecast at 00:00", xaxis: "x4", yaxis: "y4", visible: shown("dayahead"),
+        line: { color: DAY_AHEAD, width: 2, dash: "dash" },
+        hovertemplate: euro ? "Forecast made at 00:00: €%{y:.2f}<extra></extra>" : "Forecast made at 00:00: %{y:.1f} kWh<extra></extra>" },
       { x: daily.x, y: daily.y, name: "L1", xaxis: "x4", yaxis: "y4",
         fill: "tozeroy", fillcolor: "rgba(91,90,86,0.18)", line: { color: NEUTRAL, width: 1.5 },
         hovertemplate: euro ? "L1 since midnight: €%{y:.2f}<extra></extra>" : "L1 since midnight: %{y:.1f} kWh<extra></extra>" },
@@ -432,6 +432,8 @@ function render() {
       { x: power.time, y: power.l1_w.map(w => w / 1000), name: "L1", xaxis: "x4", yaxis: "y4",
         fill: "tozeroy", fillcolor: "rgba(91,90,86,0.18)", line: { color: NEUTRAL, width: 1 },
         hovertemplate: "L1: %{y:.2f} kW<extra></extra>" },
+      { x: dayAhead.time, y: dayAhead.kw, name: "Forecast at 00:00", xaxis: "x4", yaxis: "y4", visible: shown("dayahead"),
+        line: { color: DAY_AHEAD, width: 1.5, dash: "dash" }, hovertemplate: "Forecast made at 00:00: %{y:.2f} kW, hourly mean<extra></extra>" },
       { x: fc.time, y: fc.l1_kw, name: "Forecast", xaxis: "x4", yaxis: "y4", visible: shown("forecast"),
         line: { color: NEUTRAL, width: 1.5, dash: "dash" }, hovertemplate: "Forecast L1: %{y:.2f} kW, hourly mean<extra></extra>" }]),
     { ...noiseLine, name: "Noise", xaxis: "x5", yaxis: "y5",
@@ -483,7 +485,7 @@ function render() {
     layout["yaxis" + axis(i)] = { domain: yDomain, anchor: "x" + axis(i), autorange: true };
   });
   Object.assign(layout.yaxis2, { matches: "y" });
-  const peak = Math.max(0, ...[daily, before, ahead].flatMap(d => d.totals.map(([, kwh]) => kwh)));
+  const peak = Math.max(0, ...[daily, before, ahead, atMidnight].flatMap(d => d.totals.map(([, kwh]) => kwh)));
   Object.assign(layout.yaxis4, cumulative ? { autorange: false, range: [0, 1.15 * peak || 1] }   // headroom for the totals
                                           : { autorange: true, rangemode: "tozero" });
   // Each day's total at the end of its line, when the panel has room (about 32 px per day in view).
@@ -553,7 +555,7 @@ async function load() {
       optional("bnb_gas_energy", span, { time: [], kwh: [] }),
       optional("pm25", span, { time: [], sensor: [], value: [] }),                 // outdoor_temp.py
       optional("prices", span, { electricity_eur_per_kwh: null, gas_eur_per_m3: null }),   // house.PRICES
-      hpMode === "eur" ? optional("day_ahead", span, { time: [], kwh: [] }) : null]);     // only for the euro view
+      optional("day_ahead", span, { time: [], kwh: [], kw: [] })]);                // balance.day_ahead
     // The window: the last `hours`, and a quarter of that (at least 6 h) of forecast when there is one.
     const now = new Date(), start = now - hours * HOUR, ahead = fc.time.length ? Math.max(6, hours / 4) : 0;
     status.textContent = "";
