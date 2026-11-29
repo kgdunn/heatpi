@@ -441,39 +441,47 @@ def forecast(db_path, days=3):
     return out
 
 
+_settled = {}          # (db, local date) -> that day's points: its data are final (KNMI's checked hours are in)
+
+
 def day_ahead(db_path, hours, days=3):
-    """For each local day in the last `hours`: L1's kWh since midnight as forecast() would have said at
-    that midnight, from the newest weather run issued by then and the `days` whole days before. Hourly
-    from 0 at 00:00 to the day's total at 23:59, like the dashboard's `energy`, to set against what came.
+    """For each local day in the last `hours`: L1 as forecast() would have said at that midnight, from the
+    newest weather run issued by then and the `days` whole days before. Hourly from 00:00 to 23:59:
+    `kwh` since midnight (0 at 00:00, like the dashboard's `energy`) and `kw`, the hour's mean power
+    (None at 00:00). A day without a weather run issued by its midnight is left out.
     shortcut: the COP scale uses every counter reading, also later ones; redo as-of if the scale moves much."""
     now = datetime.now(timezone.utc)
     first, today = (now - timedelta(hours=hours)).astimezone(LOCAL).date(), now.astimezone(LOCAL).date()
-    start = datetime(first.year, first.month, first.day, tzinfo=LOCAL)
-    by_day = by_local_day(db_path, start - timedelta(days=days + 1))
-    out = {"time": [], "kwh": []}
-    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)) as db:
-        cop_at, _ = cop_model(db)
-        for n in range((today - first).days + 1):
-            day = first + timedelta(days=n)
-            midnight = datetime(day.year, day.month, day.day, tzinfo=LOCAL)
-            nxt = day + timedelta(days=1)
-            a = midnight.astimezone(timezone.utc)
-            b = datetime(nxt.year, nxt.month, nxt.day, tzinfo=LOCAL).astimezone(timezone.utc)
-            issued = rows(db, "SELECT max(issued_utc) FROM forecast WHERE issued_utc <= ?", a.isoformat())
-            weather = rows(db, "SELECT ts_utc, temp_c, rad_wm2 FROM forecast WHERE issued_utc = ? AND ts_utc > ? "
-                               "AND ts_utc <= ? ORDER BY ts_utc", issued[0][0] if issued else None, a.isoformat(),
-                           b.isoformat())
-            fit = fit_days(by_day, day, days)
-            if not fit or not weather:
-                continue
-            kwh = 0.0
-            out["time"].append(midnight.strftime("%Y-%m-%d %H:%M:%S"))
-            out["kwh"].append(0.0)
-            for when, *_, l1_kw in heat_pump_hours(fit, weather, cop_at):
-                kwh += l1_kw                                  # each row: the hour ending at `when`
-                local = min(when, b - timedelta(minutes=1)).astimezone(LOCAL)   # 24:00 drawn as 23:59
-                out["time"].append(local.strftime("%Y-%m-%d %H:%M:%S"))
-                out["kwh"].append(round(kwh, 3))
+    wanted = [first + timedelta(days=n) for n in range((today - first).days + 1)]
+    todo = [day for day in wanted if (str(db_path), day) not in _settled]
+    fresh = {}
+    if todo:
+        start = datetime(todo[0].year, todo[0].month, todo[0].day, tzinfo=LOCAL)
+        by_day = by_local_day(db_path, start - timedelta(days=days + 1))
+        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)) as db:
+            cop_at, _ = cop_model(db)
+            for day in todo:
+                midnight, nxt = datetime(day.year, day.month, day.day, tzinfo=LOCAL), day + timedelta(days=1)
+                a = midnight.astimezone(timezone.utc)
+                b = datetime(nxt.year, nxt.month, nxt.day, tzinfo=LOCAL).astimezone(timezone.utc)
+                issued = rows(db, "SELECT max(issued_utc) FROM forecast WHERE issued_utc <= ?", a.isoformat())
+                weather = rows(db, "SELECT ts_utc, temp_c, rad_wm2 FROM forecast WHERE issued_utc = ? AND ts_utc > ? "
+                                   "AND ts_utc <= ? ORDER BY ts_utc", issued[0][0] if issued else None,
+                               a.isoformat(), b.isoformat())
+                fit = fit_days(by_day, day, days)
+                points = [(midnight.strftime("%Y-%m-%d %H:%M:%S"), 0.0, None)] if fit and weather else []
+                kwh = 0.0
+                for when, *_, l1_kw in (heat_pump_hours(fit, weather, cop_at) if points else []):
+                    kwh += l1_kw                              # each row: the hour ending at `when`
+                    local = min(when, b - timedelta(minutes=1)).astimezone(LOCAL)   # 24:00 drawn as 23:59
+                    points.append((local.strftime("%Y-%m-%d %H:%M:%S"), round(kwh, 3), round(l1_kw, 3)))
+                fresh[day] = points
+                if day < today - timedelta(days=days + 2):    # its fit days have KNMI's checked hours
+                    _settled[(str(db_path), day)] = points
+    out = {"time": [], "kwh": [], "kw": []}
+    for day in wanted:
+        for t, kwh, kw in fresh.get(day) or _settled.get((str(db_path), day), []):
+            out["time"].append(t); out["kwh"].append(kwh); out["kw"].append(kw)
     return out
 
 
