@@ -108,8 +108,8 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   drops "00:00" when its ticks are a day apart.
 - **Energy panels: three views** (29 Nov). Tapping the heat-pump or gas title goes round kWh since
   midnight, the same in euros, and kW. Prices live in `house.PRICES` (electricity €0.37006 per kWh,
-  one price: the night rate is 1 % lower). The gas price of the home above is not known yet, so its
-  euro view says "no price" until `gas_eur_per_m3` is filled in. In the euro view the pink "a day
+  one price: the night rate is 1 % lower; gas €1.87285 per m3, the same sheets for both homes). A
+  `gas_eur_per_m3` of None would make the gas panel's euro view say "no price". In the euro view the pink "a day
   earlier" line gives way to each day's forecast made at its midnight (violet, dashed):
   `balance.day_ahead` runs the same model as `balance.forecast`, as of that midnight, with the
   weather run issued by then and the three whole days before. The gap between it and the grey line
@@ -378,6 +378,10 @@ rain) and the page `/balance.html`.
   with use. So on this contract the controller's lever is COP, not the clock: heat when outdoors is
   warmest and the flow can be coolest, and let the floors carry it. An hourly (dynamic) contract
   would change that.
+- **Heat pump against gas, per kWh of heat** (from 1 Jan 2027 prices): gas €1.87285 per m3 is €0.213
+  per kWh of gas (8.79 kWh/m3), or about €0.24 per kWh of heat in a boiler at 90 %. The heat pump at
+  €0.37006 per kWh: €0.13 per kWh of heat at COP 2.85, €0.19 at COP 1.95. Even last winter's COP beat
+  gas by about a fifth; since the curve change it is about 45 % cheaper.
 - **The counter agrees with the meter:** the supplier's monthly kWh minus the Vaillant "Heating"
   counter leaves 119 kWh for everything else in October 2026 and 118 a month over January-October.
   Last winter (October 2025 to April 2026) the heat pump used about 4,000 kWh: about €1,500 at
