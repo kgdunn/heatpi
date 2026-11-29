@@ -14,7 +14,8 @@ it got here, the heating system, findings and open items are in @NOTES.md. Read 
   password, chmod 600), `~/.knmi` (KNMI EDR key, set up on 22 Nov 2026), `~/.airbnb_ical` (the home above's calendar link;
   its token gives read access to the bookings), `~/.tado` (tado refresh token and home id, chmod 600;
   rotated at every use, so only `tado_logger.py` may use it), `~/.street_sensors` (the street sensors' ids, which one is
-  ours, which read a warm wall: RIVM's public map would place the house). Never print, log or commit them.
+  ours, which read a warm wall: RIVM's public map would place the house), `~/.vaillant` (myVAILLANT e-mail and password,
+  chmod 600). Never print, log or commit them.
   The repo is public: keep personal details (address, e-mail, routines) out of code and notes.
 - **Dashboard:** http://192.168.86.42:8080 on the home network only. Never expose it to the internet.
 - **P1 meter:** HomeWizard P1 at 192.168.86.38 (DHCP reservation), local API v2. The home above has its
@@ -67,6 +68,7 @@ On the Pi itself, read only, so the loggers are never blocked:
 | `frost_rule.py` | cron `*/15 * * * *` in `.venv`, once Kevin adds it | evohome overrides; `events` |
 | `tado_logger.py` | cron `*/30 * * * *` (tado allows 100 calls a day without Auto-Assist: one per run, 48, plus one per room a day for the schedule; the rest is headroom for runs by hand and the tado app), token in `~/.tado` | `tado`, `tado_schedule` |
 | `bnb_calendar.py` | cron `40 */6 * * *`, link in `~/.airbnb_ical` | `bookings` |
+| `vaillant_logger.py` | cron `50 * * * *` in `~/vaillant-venv` (myPyllant), login in `~/.vaillant`; needs the heat pump in the myVAILLANT app | `vaillant_energy`, `vaillant_state` |
 | `note.py "text"` | by hand; `python3 note.py` lists | `events` |
 
 `update.sh` maps logger files to service names: add new services there. `status.sh` is the
@@ -91,6 +93,8 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
 | `tado` | every 30 min (20 min on 28 Nov 2026), from 28 Nov 2026 | The home above's tado X (wired Smart Thermostat X, Bridge X): `room`, `temp_c`, `rh`, `setpoint_c` (NULL when off), `heating_pct` (heating demand; with the on/off boiler, the share of time it asks for heat), `mode` (`schedule`, `holiday`, `away`, `boost`, `manual`, `off`), `window_open` (tado saw a sudden drop and paused heating), `next_change_utc` and `next_setpoint_c` (the next scheduled change), `raw` (tado's whole answer for the room, JSON: read new fields from it with `json_extract`). The other side of the living-room ceiling. |
 | `tado_schedule` | once a day | `fetched_utc`, `room`, `raw`: the room's weekly schedule as tado sends it (JSON), or `{"error": ...}` when the read failed. |
 | `bookings` | every 6 h | The home above's calendar: `first_night`, `leave_day` (local dates), `kind` (`reserved`: guests; `blocked`: closed). Entries from today on follow the feed; past ones stay. Guest details are never stored. Dates stay on the Pi: the repo is public. |
+| `vaillant_energy` | hourly, re-read a day back each run | The heat pump's own figures from myVAILLANT: `hour_utc` (start of the hour), `device`, `mode` (`HEATING`, `DOMESTIC_HOT_WATER`, ...), `energy` (`CONSUMED_ELECTRICAL_ENERGY`, `HEAT_GENERATED`, `EARNED_ENVIRONMENT_ENERGY`, ...), `wh`. Vaillant's estimates, as on the controller's counters. |
+| `vaillant_state` | each run | `outdoor_c` (the Vaillant's own sensor: reads warm), `flow_c` (first circuit), `pressure_bar`, `raw` (the whole state, JSON). |
 | `events` | by hand | `ts_utc`, `note`: settings changes and happenings. The source of truth for "when did X change". |
 
 ## Data caveats: read before analysing
@@ -122,8 +126,9 @@ all-in-one health check. `dblocks.py` shows who holds the database's write lock.
 ## Code conventions
 
 - Loggers use only the standard library (system `python3` on Raspberry Pi OS). Analysis scripts may
-  use pandas (`python3-pandas` from apt). `signature.py` uses process-improve from `~/analysis-venv`, kept
-  apart from `.venv` so the loggers' and the frost rule's packages never change under them. Keep scripts short and readable, with a docstring and
+  use pandas (`python3-pandas` from apt). `signature.py` uses process-improve from `~/analysis-venv`, and `vaillant_logger.py`
+  myPyllant from `~/vaillant-venv`, both kept apart from `.venv` so the loggers' and the frost rule's packages never change
+  under them. Keep scripts short and readable, with a docstring and
   `--help`.
 - SQLite: connect with `timeout=30`, keep write transactions short (`with db:`), and read through
   `mode=ro` URIs.

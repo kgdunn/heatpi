@@ -16,6 +16,7 @@ Background, findings and open items: [NOTES.md](NOTES.md). Working notes for Cla
 | `knmi_hourly.py` | KNMI Rotterdam per hour, no key: sunshine, wind, rain (about 2 days late) | cron, every 6 h | `knmi_hourly` |
 | `forecast_logger.py` | The weather forecast for the house (KNMI's HARMONIE model via Open-Meteo, no key): temperature and sunshine for the next 48 h, every hour | cron, hourly | `forecast` |
 | `tado_logger.py` | The home above's tado X (cloud API, read only): temperature, humidity, setpoint, heating demand, open window and the next scheduled change per room, with tado's whole answer kept as JSON; the weekly schedule once a day. Token in `~/.tado` after a one-time `--login` | cron, every 30 min | `tado`, `tado_schedule` |
+| `vaillant_logger.py` | The heat pump's own figures from the myVAILLANT cloud (read only): electricity used, heat made and environmental yield per hour and operation mode, and each run the outdoor and flow temperature and water pressure, with the whole state as JSON. Login in `~/.vaillant`; needs the heat pump visible in the myVAILLANT app | cron, hourly (`~/vaillant-venv`) | `vaillant_energy`, `vaillant_state` |
 | `bnb_calendar.py` | The home above's booking calendar (its iCal export, link in `~/.airbnb_ical`): the dates with guests, nothing about them | cron, every 6 h | `bookings` |
 | `compare_temps.py` | One-off check: our sensor vs KNMI Rotterdam, with a chart | by hand | – |
 | `hp_check.py` | Heat pump runs, starts and kWh per day, with an hourly map | by hand | – |
@@ -36,7 +37,22 @@ Background, findings and open items: [NOTES.md](NOTES.md). Working notes for Cla
 | `update.sh` | Pull the latest code from GitHub; restarts only the services whose code changed | by hand | – |
 
 The loggers use only the Python standard library. `street_consensus.py` needs pandas,
-and `compare_temps.py` needs pandas and matplotlib.
+and `compare_temps.py` needs pandas and matplotlib. `vaillant_logger.py` needs myPyllant, in its own venv.
+
+## Hardware
+
+Most of it was already in the house:
+
+- A Raspberry Pi that was lying unused: it logs everything to one SQLite file and serves the dashboard on the home network.
+- 2 HomeWizard P1 readers on the smart meters: electricity every 10 s, gas every 5 min.
+- Honeywell evohome thermostats for the underfloor heating zones, read through their API.
+- A tado X thermostat in the flat upstairs, also through its API.
+- The Vaillant aroTHERM pure heat pump: its energy counters through the myVAILLANT API (`vaillant_logger.py`), or read off its display.
+- A DHT22 temperature and humidity sensor and a Grove sound sensor on the Pi, in the technical room.
+- Our Luchtwachters street sensor plus 7 neighbours', through RIVM's open Samen Meten API.
+- A phone's infrared thermometer, for surface temperatures typed into the analysis by hand.
+
+Weather comes from KNMI and Open-Meteo, all free.
 
 ## Setup (on the Pi, in `~/p1-logger`)
 
@@ -164,6 +180,19 @@ for the schedule. The rest is headroom, so a run by hand never costs a reading.
 python3 tado_logger.py --login        # prints a link: open it on your phone, log in, confirm
 python3 tado_logger.py --once         # what tado returns, nothing written
 (crontab -l; echo '*/30 * * * * cd ~/p1-logger && python3 tado_logger.py >> tado.log 2>&1') | crontab -
+```
+
+### The heat pump: its own figures from myVAILLANT
+
+Needs the heat pump in the myVAILLANT app (an internet gateway such as sensoNET VR 921). myPyllant
+gets its own venv, so `.venv` (evohome, frost rule) never changes under it. The login goes in
+`~/.vaillant`: the app's e-mail on line 1, the password on line 2.
+
+```bash
+python3 -m venv ~/vaillant-venv && ~/vaillant-venv/bin/pip install myPyllant
+printf '%s\n%s\n' 'your-myvaillant-email' 'your-myvaillant-password' > ~/.vaillant && chmod 600 ~/.vaillant
+~/vaillant-venv/bin/python vaillant_logger.py --once     # what the account sees, nothing written
+(crontab -l; echo '50 * * * * cd ~/p1-logger && ~/vaillant-venv/bin/python vaillant_logger.py >> vaillant.log 2>&1') | crontab -
 ```
 
 ### Weather forecast: dashed lines on the live view
