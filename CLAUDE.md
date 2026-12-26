@@ -6,7 +6,8 @@ it got here, the heating system, findings and open items are in @NOTES.md. Read 
 
 ## Where things live
 
-- **Pi:** `heatpi` (192.168.86.42 wired, .43 Wi-Fi), user `kevindunn`. `~/p1-logger` is a git
+- **Pi:** `heatpi`, a Raspberry Pi 3 Model B+ Rev 1.3 (1 GB, 64-bit Raspberry Pi OS; checked 26 Dec 2026
+  with `cat /proc/device-tree/model`), 192.168.86.42 wired, .43 Wi-Fi, user `kevindunn`. `~/p1-logger` is a git
   checkout of this repo (github.com/kgdunn/heatpi, public).
 - **Data:** `~/p1-logger/p1.sqlite`, WAL mode, all times in UTC (`2026-11-21T09:23:00+00:00`).
   Never committed: `.gitignore` covers `*.sqlite`, `*.log`, `data/`, `.venv/`.

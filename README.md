@@ -43,7 +43,7 @@ and `compare_temps.py` needs pandas and matplotlib. `vaillant_logger.py` needs m
 
 Most of it was already in the house:
 
-- A Raspberry Pi that was lying unused: it logs everything to one SQLite file and serves the dashboard on the home network.
+- A Raspberry Pi 3 Model B+ (1 GB) that was lying unused, with a Grove Base Hat for its sensors: it logs everything to one SQLite file and serves the dashboard on the home network.
 - 2 HomeWizard P1 readers on the smart meters: electricity every 10 s, gas every 5 min.
 - Honeywell evohome thermostats for the underfloor heating zones, read through their API.
 - A tado X thermostat in the flat upstairs, also through its API.
