@@ -114,8 +114,9 @@ def utc(stamp):
 
 def room_rows(rooms, ts):
     """One row per room, in COLUMNS order: time, name, °C, humidity %, setpoint °C (None when off),
-    heating demand %, mode, open window (tado saw a sudden drop and paused heating), the next
-    scheduled change (UTC) and its setpoint, and tado's whole answer for the room.
+    heating demand %, mode, open window (tado's guess, from a sudden change in temperature or
+    humidity; without a subscription it leaves the heating on), the next scheduled change (UTC) and
+    its setpoint, and tado's whole answer for the room.
     With an on/off boiler, the heating demand is the share of time tado asks the boiler for heat."""
     for room in rooms:
         on = mode(room) != "off"

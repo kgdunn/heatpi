@@ -168,7 +168,9 @@ every settings change are in the `events` table (`python3 note.py` lists them).
   the fourth row to itself, full width; the page scrolls on a short screen.
 - **BnB panel** (28 Nov): the home above's tado temperature and setpoint, bottom left on its own
   scale, with the setpoint ahead until and after tado's next scheduled change (dotted) and a blue
-  mark wherever tado saw an open window. Earlier:   scale; the technical room moved to the bottom right. The header no longer shows the time range
+  mark wherever tado suspects an open window: its guess from a sudden change in temperature or
+  humidity (no contact sensor), and without a subscription it leaves the heating on. The
+  technical room moved to the bottom right. The header no longer shows the time range
   ("27 Nov at 11:00 to now ..."): only "Loading" or an error, to save a line on the phone.
 - **Forecast** (28 Nov): `forecast_logger.py` stores KNMI's HARMONIE forecast every hour (48 h
   ahead). The live view draws, dashed and to the right of a line at now: the forecast outdoor

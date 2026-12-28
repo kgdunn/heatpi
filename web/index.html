@@ -231,15 +231,16 @@ function bnbTraces(name, z, panel) {
 }
 
 // The BnB from its tado: the setpoint ahead (the one in force until tado's next scheduled change, then
-// that one), dotted, and a mark on the temperature wherever tado saw an open window.
+// that one), dotted, and a mark on the temperature wherever tado suspects an open
+// window (its guess from a sudden change in temperature or humidity: there is no contact sensor).
 function tadoExtras(name, t, panel, end) {
   const color = ROOM_COLOR[name] ?? NEUTRAL, ax = { xaxis: "x" + axis(panel), yaxis: "y" + axis(panel) };
   const rows = t.time.map((_, i) => i).filter(i => t.zone[i] === name), last = rows.at(-1), out = [];
   const open = rows.filter(i => t.window_open?.[i]);
   if (open.length)
-    out.push({ ...ax, x: open.map(i => t.time[i]), y: open.map(i => t.temp_c[i]), name: `${name}, window open`,
+    out.push({ ...ax, x: open.map(i => t.time[i]), y: open.map(i => t.temp_c[i]), name: `${name}, suspected open window`,
                mode: "markers", visible: shown(name), marker: { color: KNMI, size: 9, symbol: "triangle-down" },
-               hovertemplate: `${name}: window open, %{y:.1f} °C<extra></extra>` });
+               hovertemplate: `${name}: tado suspects an open window, %{y:.1f} °C<extra></extra>` });
   const change = last != null && t.next_change_utc?.[last] ? Date.parse(t.next_change_utc[last]) : null;
   if (change) {
     const now = t.setpoint_c[last], next = t.next_setpoint_c[last], x = [t.time[last]], y = [now];
