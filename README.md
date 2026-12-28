@@ -15,7 +15,7 @@ Background, findings and open items: [NOTES.md](NOTES.md). Working notes for Cla
 | `knmi_temp.py` | KNMI Rotterdam every 10 min (EDR API, free key in `~/.knmi`): air temperature, and sunshine, wind, rain and soil temperature for the heat balance | cron, every 10 min | `knmi_temp`, `knmi_live` |
 | `knmi_hourly.py` | KNMI Rotterdam per hour, no key: sunshine, wind, rain (about 2 days late) | cron, every 6 h | `knmi_hourly` |
 | `forecast_logger.py` | The weather forecast for the house (KNMI's HARMONIE model via Open-Meteo, no key): temperature and sunshine for the next 48 h, every hour | cron, hourly | `forecast` |
-| `tado_logger.py` | The home above's tado X (cloud API, read only): temperature, humidity, setpoint, heating demand, suspected open window and the next scheduled change per room, with tado's whole answer kept as JSON; the weekly schedule once a day. Token in `~/.tado` after a one-time `--login` | cron, every 30 min | `tado`, `tado_schedule` |
+| `tado_logger.py` | The home above's tado X (cloud API, read only): temperature, humidity, setpoint, heating demand, suspected open window and the next scheduled change per room, with tado's whole answer kept as JSON; the weekly schedule once a day. Token in `~/.tado` after a one-time `--login` | cron, every 20 min | `tado`, `tado_schedule` |
 | `vaillant_logger.py` | The heat pump's own figures from the myVAILLANT cloud (read only): electricity used, heat made and environmental yield per hour and operation mode, and each run the outdoor and flow temperature and water pressure, with the whole state as JSON. Login in `~/.vaillant`; needs the heat pump visible in the myVAILLANT app | cron, hourly (`~/vaillant-venv`) | `vaillant_energy`, `vaillant_state` |
 | `bnb_calendar.py` | The home above's booking calendar (its iCal export, link in `~/.airbnb_ical`): the dates with guests, nothing about them | cron, every 6 h | `bookings` |
 | `compare_temps.py` | One-off check: our sensor vs KNMI Rotterdam, with a chart | by hand | – |
@@ -173,13 +173,13 @@ sudo systemctl enable --now p1-logger-bnb
 
 ### The home above: its tado X thermostat
 
-Without Auto-Assist tado allows 100 calls a day: one per run, every 30 minutes, is 48, plus one a day
-for the schedule. The rest is headroom, so a run by hand never costs a reading.
+Without Auto-Assist tado allows 100 calls a day: one per run, every 20 minutes, is 72, plus one a day
+for the schedule. The other 27 are headroom for runs by hand (`--once` takes two).
 
 ```bash
 python3 tado_logger.py --login        # prints a link: open it on your phone, log in, confirm
 python3 tado_logger.py --once         # what tado returns, nothing written
-(crontab -l; echo '*/30 * * * * cd ~/p1-logger && python3 tado_logger.py >> tado.log 2>&1') | crontab -
+(crontab -l; echo '*/20 * * * * cd ~/p1-logger && python3 tado_logger.py >> tado.log 2>&1') | crontab -
 ```
 
 ### The heat pump: its own figures from myVAILLANT

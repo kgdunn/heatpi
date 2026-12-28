@@ -169,7 +169,9 @@ every settings change are in the `events` table (`python3 note.py` lists them).
 - **BnB panel** (28 Nov): the home above's tado temperature and setpoint, bottom left on its own
   scale, with the setpoint ahead until and after tado's next scheduled change (dotted) and a blue
   mark wherever tado suspects an open window: its guess from a sudden change in temperature or
-  humidity (no contact sensor), and without a subscription it leaves the heating on. The
+  humidity (no contact sensor), and without a subscription it leaves the heating on. The flag
+  lasts 15 minutes (tado's default), so readings every 20 minutes (since 28 Dec; 30 before) catch
+  about three in four, every 30 only half: no mark does not mean no open window. The
   technical room moved to the bottom right. The header no longer shows the time range
   ("27 Nov at 11:00 to now ..."): only "Loading" or an error, to save a line on the phone.
 - **Forecast** (28 Nov): `forecast_logger.py` stores KNMI's HARMONIE forecast every hour (48 h
@@ -613,7 +615,7 @@ outdoors. Use this decay for the building's thermal mass in the hourly model.
 **Open questions for Kevin, most useful first** (remove one when it is answered):
 
 1. The home above has a wired tado Smart Thermostat X with a Bridge X from 28 Nov, no Auto-Assist,
-   logged by `tado_logger.py` every 30 minutes. It measures the other side of the ceiling (37 W/K),
+   logged by `tado_logger.py` every 20 minutes (30 until 28 Dec). It measures the other side of the ceiling (37 W/K),
    one of the three unknown temperatures in the balance: use it in the balance once a few days
    are logged. Guest stays come from the booking calendar (`bnb_calendar.py`, `bookings`); the
    dates stay on the Pi, not in this repo. Its boiler (photo 28 Nov): a Remeha Tzerra gas combi,
@@ -668,7 +670,7 @@ a moment. Always ask for hours 01 to 24.
 
 - Later, not yet (Kevin, 28 Nov): heat the home above from its booking calendar: a low setpoint
   (13-15 °C) after check-out, and a warm-up timed from its measured rate to reach 20 °C at check-in,
-  with the frost rule's rules for writers. The data for it is being collected: `tado` (every 30
+  with the frost rule's rules for writers. The data for it is being collected: `tado` (every 20
   minutes, with tado's whole answer), `tado_schedule` (daily) and `bookings` (every 6 hours).
 - **Warm-up of the home above, 28 Nov** (the first step test, for that planner). At 14:00 local the
   tado left holiday mode: 13 -> 20 °C, demand from about 35 % to 100 %. At 100 % the boiler burnt
